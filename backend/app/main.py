@@ -2,10 +2,11 @@ import json
 from pathlib import Path
 import shutil
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect, select
 
 from .config import settings
@@ -630,7 +631,6 @@ async def friendly_validation_errors(request: Request, exc: RequestValidationErr
     return JSONResponse(status_code=422, content={"detail": next(iter(errors.values()), "Invalid input"), "errors": errors})
 
 
-from fastapi import HTTPException
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 
@@ -666,3 +666,30 @@ app.include_router(kiosks.router)
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+
+# Serve student/kiosk photos directly so edge kiosks can sync /picture/{dept}/{file}
+settings.picture_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/picture", StaticFiles(directory=str(settings.picture_dir)), name="picture")
+
+
+# Serve built React SPA when frontend/dist is present (e.g. Docker / HF Spaces deployment)
+_frontend_dist = settings.frontend_dist_dir.resolve()
+_frontend_index = _frontend_dist / "index.html"
+if _frontend_dist.is_dir() and _frontend_index.is_file():
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str):
+        if (
+            full_path == "api"
+            or full_path.startswith("api/")
+            or full_path == "picture"
+            or full_path.startswith("picture/")
+        ):
+            raise HTTPException(status_code=404, detail="Not Found")
+
+        if full_path:
+            candidate = (_frontend_dist / full_path).resolve()
+            if candidate.is_relative_to(_frontend_dist) and candidate.is_file():
+                return FileResponse(candidate)
+
+        return FileResponse(_frontend_index)

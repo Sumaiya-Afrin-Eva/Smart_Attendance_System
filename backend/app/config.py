@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     frontend_origins: str = ""
     storage_dir: Path = BASE_DIR / "storage"
     picture_dir: Path = BASE_DIR.parent / "picture"
+    frontend_dist_dir: Path = BASE_DIR.parent / "frontend" / "dist"
 
     @field_validator("database_url", mode="after")
     @classmethod
