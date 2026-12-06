@@ -1,10 +1,3 @@
-"""Face Recognition & Verification API Router.
-
-Endpoints for:
-- Live face matching against enrolled student database
-- Two-image embedding cosine similarity comparison
-- Face detection and 512-d ArcFace vector extraction
-"""
 from __future__ import annotations
 
 import base64
