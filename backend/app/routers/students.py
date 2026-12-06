@@ -1,4 +1,3 @@
-"""Everything a logged-in student can do with their own data."""
 import json
 import re
 from collections import defaultdict
