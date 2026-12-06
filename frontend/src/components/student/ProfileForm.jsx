@@ -6,7 +6,7 @@ import { useMeta } from '../../lib/queries'
 import { useAuth } from '../../context/AuthContext'
 import { Button, ErrorBox, Field, inputClass } from '../ui'
 
-// KUET emails often contain the roll, e.g. name2107001@stud.kuet.ac.bd
+
 const rollFromEmail = (email = '') => email.match(/\d{7}/)?.[0] ?? ''
 
 export default function ProfileForm({ profile, onSaved, submitLabel = 'Save Profile' }) {

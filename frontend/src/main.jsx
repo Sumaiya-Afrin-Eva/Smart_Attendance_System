@@ -10,7 +10,7 @@ import { AuthProvider } from './context/AuthContext.jsx'
 const queryClient = new QueryClient()
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
 
-// Without a client ID the app runs in demo mode, so the Google provider is skipped
+
 const withGoogle = (children) =>
   googleClientId ? (
     <GoogleOAuthProvider clientId={googleClientId}>{children}</GoogleOAuthProvider>
