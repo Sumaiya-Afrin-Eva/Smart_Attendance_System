@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Local Face Recognition Worker for Smart Attendance Kiosk.
-
-Runs on the local machine (Mac) on port 8009 to provide ultra-fast, local face
-detection and recognition against local picture/{department}/ photos.
-This eliminates the need to upload heavy camera frames over internet tunnels to
-remote/Windows backends for face matching.
-"""
-
 from __future__ import annotations
 
 import base64

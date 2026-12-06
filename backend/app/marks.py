@@ -1,9 +1,3 @@
-"""Attendance marking rule (change it here only).
-
-  attendance >= 90%        -> 10 marks
-  60% <= attendance < 90%  -> 0 to 10, straight line (60% = 0, 75% = 5, 90% = 10)
-  attendance < 60%         -> Incomplete (no marks)
-"""
 FULL_MARKS = 10
 FULL_AT = 90.0
 INCOMPLETE_BELOW = 60.0
