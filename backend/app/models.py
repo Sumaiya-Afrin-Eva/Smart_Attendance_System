@@ -1,14 +1,3 @@
-"""Database tables.
-
-users            every account (student / teacher / admin)
-student_profiles roll, department, semester... (one per student)
-face_samples     legacy face-photo records retained for cleanup
-courses          courses offered per department and semester (e.g. CSE, 3-2)
-enrollments      which student takes which course
-class_sessions   each class held for a course (created by the teacher)
-attendance       one row per student who was marked in a session
-                 (a completed session with no row = absent)
-"""
 from datetime import date, datetime
 
 from sqlalchemy import (
