@@ -1,6 +1,5 @@
 import { useEnrollments } from '../../lib/queries'
 
-// Lets the student look at an older semester they were enrolled in
 export default function SemesterSelect({ value, onChange }) {
   const { data: enrollments } = useEnrollments()
   const semesters = enrollments?.map((e) => e.semester) ?? []
