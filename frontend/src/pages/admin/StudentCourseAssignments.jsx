@@ -124,7 +124,7 @@ export default function StudentCourseAssignments() {
         </div>
       )}
 
-      <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs sm:p-6">
+      <section className="space-y-5">
         <div className="mb-5">
           <h3 className="font-display text-base font-semibold text-stone-900">Academic period</h3>
           <p className="mt-0.5 text-sm text-stone-500">Select the session and semester for these assignments.</p>
@@ -181,7 +181,7 @@ export default function StudentCourseAssignments() {
               </p>
             ) : (
               <>
-                <form onSubmit={handleAddStudents} className="mt-5 rounded-xl border border-stone-200 p-4 sm:p-5">
+                <form onSubmit={handleAddStudents} className="mt-5">
                   <div className="mb-4">
                     <h3 className="font-display text-base font-semibold text-stone-900">Add students manually</h3>
                     <p className="mt-0.5 text-sm text-stone-500">Enter one roll number or a consecutive roll range.</p>
