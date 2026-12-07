@@ -1,4 +1,5 @@
 import io
+import re
 import pandas as pd
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -185,6 +186,68 @@ def get_teacher_token(email: str):
     )
     assert response.status_code == 200, response.text
     return response.json()["access_token"]
+
+
+def test_teacher_can_download_their_horizontal_routine_pdf():
+    reset_db()
+    teacher_name = "Test Faculty"
+    with TestSessionLocal() as db:
+        teacher = User(
+            email="faculty@kuet.ac.bd",
+            name=teacher_name,
+            role="teacher",
+            password_hash=hash_password("teacher123"),
+        )
+        db.add(teacher)
+        db.flush()
+        db.add(Course(
+            code="CSE 3202",
+            title="Computer Networks",
+            credit=3,
+            department="CSE",
+            semester="3-2",
+            course_type="Theory",
+            session="2025-2026",
+            section="A",
+            teacher_id=teacher.id,
+        ))
+        db.commit()
+
+    client = TestClient(app)
+    admin_token = get_sysadmin_token()
+    created = client.post(
+        "/api/admin/routine",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "department": "CSE",
+            "semester": "3-2",
+            "section": "A",
+            "day": "Sunday",
+            "start_time": "09:00 AM",
+            "end_time": "09:50 AM",
+            "course_code": "CSE 3201",
+            "course_title": "Software Engineering",
+            "course_type": "Theory",
+            "teacher_name": teacher_name,
+            "room": "Room 301",
+            "session": "2025-2026",
+        },
+    )
+    assert created.status_code == 200, created.text
+
+    teacher_token = get_teacher_token("faculty@kuet.ac.bd")
+    response = client.get(
+        "/api/teacher/routine/download-pdf",
+        headers={"Authorization": f"Bearer {teacher_token}"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/pdf"
+    assert "attachment; filename=" in response.headers["content-disposition"]
+    assert response.content.startswith(b"%PDF-")
+    media_box = re.search(rb"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]", response.content)
+    assert media_box
+    assert float(media_box.group(1)) > float(media_box.group(2))
 
 
 def test_routine_upload_with_faculty_sheet_and_teacher_dashboard_sync():
