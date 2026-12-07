@@ -1345,6 +1345,309 @@ def get_teacher_routine(
     return [_routine_out(r) for r in slots]
 
 
+def _generate_teacher_routine_pdf(
+    slots: list[ClassRoutine],
+    teacher_name: str,
+    assigned_courses: list[Course],
+) -> io.BytesIO:
+    import textwrap
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
+    from matplotlib.lines import Line2D
+
+    font_family = "Times New Roman"
+    font_size = 12
+
+    standard_days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"]
+    extra_days = sorted({(slot.day or "").strip() for slot in slots} - set(standard_days))
+    days = standard_days + extra_days
+    periods = sorted(
+        {(slot.start_time or "").strip() for slot in slots},
+        key=time_to_minutes,
+    )
+    period_ranges = {
+        start: sorted(
+            {(slot.end_time or "").strip() for slot in slots if (slot.start_time or "").strip() == start},
+            key=time_to_minutes,
+        )
+        for start in periods
+    }
+    wrap_width = 24 if len(days) <= 5 else 18
+    rows_by_period = []
+    for start in periods:
+        for end in period_ranges[start]:
+            row = [f"{start} -\n{end}"]
+            for day in days:
+                day_slots = [
+                    slot for slot in slots
+                    if (slot.day or "").strip() == day
+                    and (slot.start_time or "").strip() == start
+                    and (slot.end_time or "").strip() == end
+                ]
+                cell_lines = []
+                for slot in day_slots:
+                    title = textwrap.fill((slot.course_title or "Class Session").strip(), width=wrap_width)
+                    details = textwrap.fill(
+                        f"{slot.course_type or 'Theory'} · Sem {slot.semester or '—'} · Sec {slot.section or '—'}",
+                        width=wrap_width,
+                    )
+                    raw_room = (slot.room or "").strip()
+                    if not raw_room:
+                        room_text = "Room: TBA"
+                    elif raw_room.lower().startswith(("room", "lab")):
+                        room_text = raw_room
+                    else:
+                        room_text = f"Room: {raw_room}"
+                    cell_lines.append(
+                        f"{slot.course_code}\n{title}\n{details}\n{room_text}"
+                    )
+                row.append("\n\n".join(cell_lines) if cell_lines else "—")
+            rows_by_period.append(row)
+
+    scheduled_codes = {(slot.course_code or "").strip().upper() for slot in slots}
+    unscheduled_courses = [
+        course for course in assigned_courses
+        if (course.code or "").strip().upper() not in scheduled_codes
+    ]
+
+    # Dynamically paginate rows so tall cells never overflow a page
+    header_height = 0.085
+    line_height = 0.032
+    cell_vpad = 0.036
+
+    def _row_height(row_cells: list[str]) -> float:
+        max_lines = max(cell.count("\n") + 1 for cell in row_cells)
+        return max(0.085, max_lines * line_height + cell_vpad)
+
+    max_table_h = 0.72
+    pages_data: list[tuple[list[list[str]], list[Course]]] = []
+    current_rows: list[list[str]] = []
+    current_h = header_height
+    for row in rows_by_period:
+        rh = _row_height(row)
+        if current_rows and current_h + rh > max_table_h:
+            pages_data.append((current_rows, []))
+            current_rows = [row]
+            current_h = header_height + rh
+        else:
+            current_rows.append(row)
+            current_h += rh
+    if current_rows:
+        pages_data.append((current_rows, []))
+    if not pages_data:
+        pages_data.append(([], []))
+
+    # Estimate height needed for unscheduled courses table; place on last page if it fits, else add a clean page
+    if unscheduled_courses:
+        unsched_rows = []
+        for course in unscheduled_courses:
+            unsched_rows.append([
+                course.code or "—",
+                textwrap.fill((course.title or "Untitled Course").strip(), width=44),
+                course.course_type or "Course",
+                str(course.semester or "—"),
+                str(course.section or "—"),
+            ])
+        unsched_total_h = 0.055 + sum(
+            max(0.045, (r[1].count("\n") + 1) * 0.028 + 0.018) for r in unsched_rows
+        ) + 0.06
+        last_rows, _ = pages_data[-1]
+        last_table_h = header_height + sum(_row_height(r) for r in last_rows) if last_rows else 0.0
+        if last_table_h + unsched_total_h <= 0.75:
+            pages_data[-1] = (last_rows, unscheduled_courses)
+        else:
+            pages_data.append(([], unscheduled_courses))
+
+    total_pages = len(pages_data)
+    day_headers = []
+    for day in days:
+        day_count = sum(1 for slot in slots if (slot.day or "").strip() == day)
+        day_headers.append(f"{day}\n({day_count} {'class' if day_count == 1 else 'classes'})")
+
+    buffer = io.BytesIO()
+    with PdfPages(buffer) as pdf:
+        for page_number, (rows, page_unscheduled) in enumerate(pages_data, start=1):
+            figure = plt.figure(figsize=(11.69, 8.27), facecolor="#ffffff")
+
+            # Clean academic header (all Times New Roman, 12pt)
+            figure.text(
+                0.5, 0.955, "SMART ATTENDANCE SYSTEM · KUET",
+                ha="center", va="center", color="#047857",
+                fontsize=font_size, fontfamily=font_family, weight="bold",
+            )
+            figure.text(
+                0.5, 0.922, "Weekly Faculty Routine",
+                ha="center", va="center", color="#1c1917",
+                fontsize=font_size, fontfamily=font_family, weight="bold",
+            )
+            figure.text(
+                0.04, 0.875, f"Faculty: {teacher_name}",
+                ha="left", va="center", color="#1c1917",
+                fontsize=font_size, fontfamily=font_family, weight="bold",
+            )
+            figure.text(
+                0.96, 0.875, f"Page {page_number} of {total_pages}",
+                ha="right", va="center", color="#57534e",
+                fontsize=font_size, fontfamily=font_family,
+            )
+            figure.text(
+                0.04, 0.842, "Schedule extracted from the System Admin master routine.",
+                ha="left", va="center", color="#57534e",
+                fontsize=font_size, fontfamily=font_family, style="italic",
+            )
+            figure.add_artist(Line2D([0.04, 0.96], [0.818, 0.818], color="#047857", linewidth=1.2))
+
+            cursor_y = 0.795
+
+            if rows:
+                row_heights = [header_height] + [_row_height(r) for r in rows]
+                table_height = sum(row_heights)
+                table_bottom = max(0.05, cursor_y - table_height)
+                actual_h = cursor_y - table_bottom
+
+                axis = figure.add_axes([0.04, table_bottom, 0.92, actual_h])
+                axis.axis("off")
+
+                time_col_w = 0.14
+                day_col_w = (1.0 - time_col_w) / len(days)
+                table = axis.table(
+                    cellText=rows,
+                    colLabels=["Time", *day_headers],
+                    cellLoc="center",
+                    colWidths=[time_col_w] + [day_col_w] * len(days),
+                    bbox=[0.0, 0.0, 1.0, 1.0],
+                )
+                table.auto_set_font_size(False)
+                table.set_fontsize(font_size)
+
+                scale_sum = sum(row_heights)
+                for (row_index, column_index), cell in table.get_celld().items():
+                    cell.set_height(row_heights[row_index] / scale_sum)
+                    cell.set_edgecolor("#cbd5e1")
+                    cell.set_linewidth(0.8)
+                    cell.PAD = 0.05
+                    txt = cell.get_text()
+                    txt.set_fontfamily(font_family)
+                    txt.set_fontsize(font_size)
+                    txt.set_va("center")
+                    txt.set_ha("center")
+                    txt.set_linespacing(1.15)
+                    if row_index == 0:
+                        cell.set_facecolor("#ecfdf5")
+                        txt.set_color("#064e3b")
+                        txt.set_weight("bold")
+                    else:
+                        cell_text = txt.get_text()
+                        if column_index == 0:
+                            cell.set_facecolor("#f8fafc")
+                            txt.set_weight("bold")
+                            txt.set_color("#1e293b")
+                        elif cell_text != "—":
+                            cell.set_facecolor("#f0fdf4")
+                            txt.set_color("#1c1917")
+                        else:
+                            cell.set_facecolor("#ffffff")
+                            txt.set_color("#94a3b8")
+
+                cursor_y = table_bottom - 0.045
+
+            if page_unscheduled:
+                figure.text(
+                    0.04, cursor_y,
+                    "Assigned Courses Not Yet in Master Routine",
+                    ha="left", va="top", color="#92400e",
+                    fontsize=font_size, fontfamily=font_family, weight="bold",
+                )
+                u_rows = []
+                for course in page_unscheduled:
+                    u_rows.append([
+                        course.code or "—",
+                        textwrap.fill((course.title or "Untitled Course").strip(), width=44),
+                        course.course_type or "Course",
+                        str(course.semester or "—"),
+                        str(course.section or "—"),
+                    ])
+                u_row_heights = [0.048] + [
+                    max(0.042, (r[1].count("\n") + 1) * 0.026 + 0.016) for r in u_rows
+                ]
+                u_top = cursor_y - 0.032
+                u_height = min(u_top - 0.04, sum(u_row_heights))
+                u_bottom = u_top - u_height
+
+                u_axis = figure.add_axes([0.04, u_bottom, 0.92, u_height])
+                u_axis.axis("off")
+                u_table = u_axis.table(
+                    cellText=u_rows,
+                    colLabels=["Course Code", "Course Title", "Type", "Semester", "Section"],
+                    cellLoc="center",
+                    colWidths=[0.14, 0.48, 0.14, 0.12, 0.12],
+                    bbox=[0.0, 0.0, 1.0, 1.0],
+                )
+                u_table.auto_set_font_size(False)
+                u_table.set_fontsize(font_size)
+                u_sum = sum(u_row_heights)
+                for (r_idx, c_idx), cell in u_table.get_celld().items():
+                    cell.set_height(u_row_heights[r_idx] / u_sum)
+                    cell.set_edgecolor("#e2e8f0")
+                    cell.set_linewidth(0.7)
+                    cell.PAD = 0.04
+                    txt = cell.get_text()
+                    txt.set_fontfamily(font_family)
+                    txt.set_fontsize(font_size)
+                    txt.set_va("center")
+                    txt.set_linespacing(1.12)
+                    if r_idx == 0:
+                        cell.set_facecolor("#fef3c7")
+                        txt.set_color("#78350f")
+                        txt.set_weight("bold")
+                        txt.set_ha("center")
+                    else:
+                        cell.set_facecolor("#fffbeb" if r_idx % 2 == 1 else "#ffffff")
+                        txt.set_color("#1c1917")
+                        if c_idx == 1:
+                            txt.set_ha("left")
+                        else:
+                            txt.set_ha("center")
+                        if c_idx == 0:
+                            txt.set_weight("bold")
+
+            pdf.savefig(figure)
+            plt.close(figure)
+
+    buffer.seek(0)
+    return buffer
+
+
+@router.get("/teacher/routine/download-pdf")
+def download_teacher_routine_pdf(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role("teacher", "admin", "system_admin", "eee_system_admin", "eee_admin", "super_admin")),
+):
+    slots = teacher_routine_slots(db, user)
+    if not slots:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No routine is assigned to this teacher.")
+
+    assigned_courses = db.scalars(
+        select(Course)
+        .outerjoin(CourseTeacher, CourseTeacher.course_id == Course.id)
+        .where(
+            Course.is_active.is_(True),
+            or_(Course.teacher_id == user.id, CourseTeacher.teacher_id == user.id),
+        )
+        .distinct()
+    ).all()
+    pdf = _generate_teacher_routine_pdf(slots, user.name or "Faculty Member", assigned_courses)
+    filename = f"teacher_routine_{re.sub(r'[^a-zA-Z0-9_-]+', '_', user.name or 'faculty').strip('_')}.pdf"
+    return StreamingResponse(
+        pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 def _teacher_routine_slots(db: Session, user: User) -> list[ClassRoutine]:
     return teacher_routine_slots(db, user)
 
