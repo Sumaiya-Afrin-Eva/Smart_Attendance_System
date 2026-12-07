@@ -39,13 +39,12 @@ export default function MyAttendance() {
     setSearchParams(nextParams)
   }
 
-  // Filter rows based on course, selected date (YYYY-MM-DD), and status filter
+  
   const rows = useMemo(() => {
     return (history.data?.rows ?? []).filter((r) => {
       if (courseId && r.course_id !== Number(courseId)) return false
       if (filter !== 'all' && r.status !== filter) return false
       if (selectedDate) {
-        // Match start_at local date string (YYYY-MM-DD)
         const rowDate = new Date(r.start_at)
         const year = rowDate.getFullYear()
         const month = String(rowDate.getMonth() + 1).padStart(2, '0')

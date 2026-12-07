@@ -43,7 +43,6 @@ export default function StudentRoutine() {
 
   const [downloading, setDownloading] = useState(false)
 
-  // Direct File Download for Complete Weekly Routine across all days
   const handleDownloadRoutine = async () => {
     try {
       setDownloading(true)
@@ -69,7 +68,7 @@ export default function StudentRoutine() {
     }
   }
 
-  // Unique assigned courses from routine
+  
   const uniqueCourseOptions = useMemo(() => {
     const map = new Map()
     routine.forEach((r) => {

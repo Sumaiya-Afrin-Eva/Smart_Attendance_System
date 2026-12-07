@@ -49,14 +49,12 @@ export default function AdminRoutine() {
   const [notice, setNotice] = useState('')
   const [noticeType, setNoticeType] = useState('success') // success | error
 
-  // Filters
   const [selectedDept, setSelectedDept] = useState(scopedDept || 'All')
   const [selectedDay, setSelectedDay] = useState('All')
   const [selectedTeacher, setSelectedTeacher] = useState('All')
   const [search, setSearch] = useState('')
-  const [viewMode, setViewMode] = useState('grid') // grid | faculty | table
+  const [viewMode, setViewMode] = useState('grid') 
 
-  // Available teachers for filtering
   const availableTeachers = useMemo(() => {
     const list = new Set()
     routine.forEach((r) => {
@@ -68,7 +66,7 @@ export default function AdminRoutine() {
     return Array.from(list).sort()
   }, [routine, teachers])
 
-  // Manual Modal state
+
   const [showManualModal, setShowManualModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState({
@@ -86,12 +84,11 @@ export default function AdminRoutine() {
     session: '2025-2026',
   })
 
-  // Bulk Upload Modal state
+  
   const [showUploadModal, setShowUploadModal] = useState(false)
   const [uploadFile, setUploadFile] = useState(null)
   const [uploading, setUploading] = useState(false)
 
-  // Prevent background scrolling while any modal is open
   useEffect(() => {
     if (showManualModal || showUploadModal) {
       const originalOverflow = document.body.style.overflow
@@ -102,7 +99,6 @@ export default function AdminRoutine() {
     }
   }, [showManualModal, showUploadModal])
 
-  // Fetch initial routine, courses, and teachers
   useEffect(() => {
     loadData()
   }, [])
@@ -140,7 +136,6 @@ export default function AdminRoutine() {
     }, 6000)
   }
 
-  // Filtered routine list
   const filteredRoutine = useMemo(() => {
     return routine.filter((slot) => {
       const matchDept = selectedDept === 'All' || slot.department === selectedDept
@@ -169,7 +164,7 @@ export default function AdminRoutine() {
     })
   }, [routine, selectedDept, selectedDay, selectedTeacher, search])
 
-  // Group by day for the grid view
+  
   const routineByDay = useMemo(() => {
     const map = {}
     DAYS.forEach((d) => (map[d] = []))
@@ -180,14 +175,13 @@ export default function AdminRoutine() {
         map[item.day] = [item]
       }
     })
-    // Sort each day's items by time
+    
     Object.keys(map).forEach((d) => {
       map[d].sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''))
     })
     return map
   }, [filteredRoutine])
 
-  // Group by teacher for the faculty schedule view
   const routineByTeacher = useMemo(() => {
     const map = {}
     filteredRoutine.forEach((item) => {
@@ -206,7 +200,6 @@ export default function AdminRoutine() {
     return map
   }, [filteredRoutine])
 
-  // Statistics
   const stats = useMemo(() => {
     const uniqueCourses = new Set(filteredRoutine.map((r) => r.courseCode)).size
     const uniqueTeachers = new Set(filteredRoutine.map((r) => r.teacherName).filter(Boolean)).size
@@ -224,7 +217,6 @@ export default function AdminRoutine() {
     }
   }, [filteredRoutine])
 
-  // Open manual add
   function openAddModal() {
     setEditingId(null)
     setForm({
@@ -244,7 +236,6 @@ export default function AdminRoutine() {
     setShowManualModal(true)
   }
 
-  // Open edit
   function openEditModal(slot) {
     setEditingId(slot.id)
     setForm({
@@ -264,7 +255,6 @@ export default function AdminRoutine() {
     setShowManualModal(true)
   }
 
-  // Handle course code selection autofill
   function handleCourseCodeChange(code) {
     const matched = courses.find((c) => c.code === code)
     if (matched) {
@@ -281,7 +271,7 @@ export default function AdminRoutine() {
     }
   }
 
-  // Save manual slot
+  
   async function handleSaveManual(e) {
     e.preventDefault()
     if (!form.course_code || !form.start_time || !form.end_time) {
@@ -305,7 +295,7 @@ export default function AdminRoutine() {
     }
   }
 
-  // Delete slot
+  
   async function handleDeleteSlot(id, courseCode) {
     if (!window.confirm(`Delete routine slot for ${courseCode}?`)) return
     try {
@@ -317,7 +307,7 @@ export default function AdminRoutine() {
     }
   }
 
-  // Clear filtered slots
+  
   async function handleClearRoutine() {
     const isFiltered = selectedDept !== 'All'
     const confirmText = isFiltered
@@ -336,7 +326,7 @@ export default function AdminRoutine() {
     }
   }
 
-  // Bulk Excel Upload
+  
   async function handleExcelUpload(e) {
     e.preventDefault()
     if (!uploadFile) {
@@ -357,7 +347,7 @@ export default function AdminRoutine() {
       showNotice(`Routine import completed: Added ${data.added} slots${updatedPart}. Skipped ${data.skipped} rows.`)
       setShowUploadModal(false)
       setUploadFile(null)
-      // Reload routine
+      
       const res = await api.get('/admin/routine')
       setRoutine(res.data)
     } catch (err) {
@@ -369,7 +359,7 @@ export default function AdminRoutine() {
 
   const [downloadingPdf, setDownloadingPdf] = useState(false)
 
-  // Download Master Routine as PDF
+
   async function handleDownloadMasterPdf() {
     try {
       setDownloadingPdf(true)
@@ -398,7 +388,7 @@ export default function AdminRoutine() {
     }
   }
 
-  // Download Template
+  
   async function handleDownloadTemplate() {
     try {
       const response = await api.get('/admin/routine/template', { responseType: 'blob' })
@@ -415,7 +405,7 @@ export default function AdminRoutine() {
     }
   }
 
-  // Export current routine to CSV
+  
   function handleExportCSV() {
     if (filteredRoutine.length === 0) {
       showNotice('No routine slots to export.', 'error')
