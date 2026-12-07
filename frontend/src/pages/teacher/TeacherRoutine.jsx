@@ -3,9 +3,9 @@ import {
   CalendarDays,
   Clock,
   MapPin,
-  Printer,
+  Download,
 } from 'lucide-react'
-import api from '../../lib/api'
+import api, { errorMessage } from '../../lib/api'
 import TeacherScheduleChangeRequests from '../../components/teacher/TeacherScheduleChangeRequests'
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday']
@@ -61,6 +61,8 @@ export default function TeacherRoutine() {
   const [routine, setRoutine] = useState([])
   const [loading, setLoading] = useState(true)
   const [selectedDay, setSelectedDay] = useState('All')
+  const [downloading, setDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
 
   useEffect(() => {
     async function loadRoutine() {
@@ -75,6 +77,26 @@ export default function TeacherRoutine() {
     }
     loadRoutine()
   }, [])
+
+  const handleDownloadRoutine = async () => {
+    setDownloading(true)
+    setDownloadError('')
+    try {
+      const { data } = await api.get('/teacher/routine/download-pdf', { responseType: 'blob' })
+      const url = window.URL.createObjectURL(data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'teacher_routine.pdf'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000)
+    } catch (error) {
+      setDownloadError(errorMessage(error, 'Routine could not be downloaded. Please try again.'))
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   const filteredSlots = useMemo(() => {
     if (selectedDay === 'All') return routine
@@ -109,7 +131,7 @@ export default function TeacherRoutine() {
   }, [routine])
 
   return (
-    <div className="space-y-6">
+    <div className="teacher-routine-page space-y-6">
       {/* Header Banner */}
       <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -126,20 +148,27 @@ export default function TeacherRoutine() {
               Weekly Class Routine & Timetable
             </h2>
             <p className="mt-1 text-sm text-stone-500">
-              Your scheduled lecture periods and sessional lab slots configured by the department.
+              Scheduled class periods configured by your department. Assigned courses without a timetable slot appear in the PDF.
             </p>
           </div>
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 shadow-2xs hover:bg-stone-50 transition-colors cursor-pointer"
+              type="button"
+              onClick={handleDownloadRoutine}
+              disabled={loading || downloading || routine.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 shadow-2xs transition-colors hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Printer size={14} />
-              Print Routine
+              <Download size={14} />
+              {downloading ? 'Downloading...' : 'Download Routine'}
             </button>
           </div>
         </div>
+        {downloadError && (
+          <p role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {downloadError}
+          </p>
+        )}
       </section>
 
       <TeacherScheduleChangeRequests routine={routine} />
@@ -154,7 +183,7 @@ export default function TeacherRoutine() {
           </div>
         </div>
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-2xs">
-          <p className="text-xs font-semibold uppercase tracking-wider text-stone-400">Assigned Courses</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-stone-400">Scheduled Courses</p>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="font-display text-3xl font-bold text-emerald-700">{stats.uniqueCourses}</span>
             <span className="text-xs text-stone-500">subjects</span>
@@ -258,6 +287,7 @@ export default function TeacherRoutine() {
           )}
         </section>
       )}
+
     </div>
   )
 }
