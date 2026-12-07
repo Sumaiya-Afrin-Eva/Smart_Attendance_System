@@ -107,116 +107,152 @@ export default function StudentCourseAssignments() {
   }
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs">
-        <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-sky-50 p-2 text-sky-700"><Users size={18} /></div>
-          <h2 className="font-display text-xl font-bold text-stone-900">Assign students to a course</h2>
+    <div className="space-y-5">
+      <header className="flex items-center gap-3.5">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-sky-100 bg-sky-50 text-sky-700">
+          <Users size={20} />
+        </div>
+        <div>
+          <h2 className="font-display text-xl font-bold tracking-tight text-stone-900">Assign students to a course</h2>
+          <p className="mt-0.5 text-sm text-stone-500">Choose an academic period, then add students individually or import a file.</p>
+        </div>
+      </header>
+
+      {notice && (
+        <div role="status" className="rounded-xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700 shadow-2xs">
+          {notice}
+        </div>
+      )}
+
+      <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs sm:p-6">
+        <div className="mb-5">
+          <h3 className="font-display text-base font-semibold text-stone-900">Academic period</h3>
+          <p className="mt-0.5 text-sm text-stone-500">Select the session and semester for these assignments.</p>
         </div>
 
-        {notice && (
-          <div role="status" className="mt-5 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
-            {notice}
-          </div>
-        )}
-
         {loading ? (
-          <p className="mt-5 text-sm text-stone-500">Loading courses...</p>
+          <p className="text-sm text-stone-500">Loading courses...</p>
         ) : courses.length === 0 ? (
-          <p className="mt-5 text-sm text-stone-600">No active courses.</p>
+          <p className="text-sm text-stone-600">No active courses.</p>
         ) : (
           <>
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Session</span>
-              <select
-                value={selectedSession}
-                onChange={(event) => {
-                  setSelectedSession(event.target.value)
-                  setSelectedSemester('')
-                  setSelectedCourseId('')
-                  setStudentRolls('')
-                }}
-                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 outline-none focus:border-emerald-400"
-              >
-                <option value="">Select session</option>
-                {sessions.map((session) => <option key={session} value={session}>{session}</option>)}
-              </select>
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Semester</span>
-              <select
-                value={selectedSemester}
-                onChange={(event) => {
-                  setSelectedSemester(event.target.value)
-                  setSelectedCourseId('')
-                  setStudentRolls('')
-                }}
-                disabled={!selectedSession}
-                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 outline-none focus:border-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <option value="">Select semester</option>
-                {semesters.map((semester) => <option key={semester} value={semester}>{semester}</option>)}
-              </select>
-            </label>
-          </div>
-          {!selectedSession || !selectedSemester ? (
-            <p className="mt-5 text-sm text-stone-500">Select a session and semester to view their course offerings.</p>
-          ) : filteredCourses.length === 0 ? (
-            <p className="mt-5 text-sm text-stone-600">No active courses for this session and semester.</p>
-          ) : (
-          <>
-          <form onSubmit={handleAddStudents} className="mt-5 space-y-4">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Active course</span>
-              <select
-                value={selectedCourseId}
-                onChange={(event) => {
-                  setStudentRolls('')
-                  setSelectedCourseId(event.target.value)
-                }}
-                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 outline-none focus:border-emerald-400"
-              >
-                {filteredCourses.map((course) => (
-                  <option key={course.id} value={course.id}>
-                    {course.code} — {course.title} ({course.department} {course.semester})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Student roll or range</span>
-              <input
-                value={studentRolls}
-                onChange={(event) => setStudentRolls(event.target.value)}
-                placeholder="2207001 or 2207001-2207023"
-                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-3 font-mono text-sm outline-none focus:border-emerald-400"
-              />
-            </label>
-            <button
-              type="submit"
-              disabled={saving || !studentRolls.trim()}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <Check size={16} /> {saving ? 'Adding...' : 'Add student(s) to course'}
-            </button>
-          </form>
-          <div className="my-6 border-t border-stone-200 pt-6">
-            <h3 className="font-display text-lg font-bold text-stone-900">Assign by Excel / CSV</h3>
-            <form onSubmit={handleBulkAssignment} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-              <label className="relative flex min-h-12 flex-1 cursor-pointer items-center gap-2 rounded-xl border border-dashed border-stone-300 bg-stone-50 px-4 py-3 text-sm text-stone-600">
-                <UploadCloud size={17} className="text-emerald-700" />
-                <span className="truncate">{assignmentFile?.name || 'Choose .xlsx or .csv file'}</span>
-                <input type="file" accept=".xlsx,.csv" onChange={(event) => setAssignmentFile(event.target.files?.[0] ?? null)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
-                {assignmentFile && <button type="button" onClick={() => setAssignmentFile(null)} className="relative z-10 ml-auto text-stone-400" aria-label="Remove assignment file"><X size={15} /></button>}
+            <div className="grid gap-4 rounded-xl bg-stone-50/80 p-4 sm:grid-cols-2 sm:p-5">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Session</span>
+                <select
+                  value={selectedSession}
+                  onChange={(event) => {
+                    setSelectedSession(event.target.value)
+                    setSelectedSemester('')
+                    setSelectedCourseId('')
+                    setStudentRolls('')
+                  }}
+                  className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 outline-none transition-colors focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                >
+                  <option value="">Select session</option>
+                  {sessions.map((session) => <option key={session} value={session}>{session}</option>)}
+                </select>
               </label>
-              <button type="submit" disabled={uploading || !assignmentFile || !selectedSession || !selectedSemester} className="inline-flex items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 py-3 text-sm font-semibold text-white hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-60">
-                <UploadCloud size={16} /> {uploading ? 'Assigning...' : 'Auto-assign students'}
-              </button>
-            </form>
-          </div>
-          </>
-          )}
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Semester</span>
+                <select
+                  value={selectedSemester}
+                  onChange={(event) => {
+                    setSelectedSemester(event.target.value)
+                    setSelectedCourseId('')
+                    setStudentRolls('')
+                  }}
+                  disabled={!selectedSession}
+                  className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 outline-none transition-colors focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <option value="">Select semester</option>
+                  {semesters.map((semester) => <option key={semester} value={semester}>{semester}</option>)}
+                </select>
+              </label>
+            </div>
+
+            {!selectedSession || !selectedSemester ? (
+              <p className="mt-5 rounded-lg border border-dashed border-stone-200 px-4 py-3 text-sm text-stone-500">
+                Select a session and semester to view their course offerings.
+              </p>
+            ) : filteredCourses.length === 0 ? (
+              <p className="mt-5 rounded-lg border border-dashed border-stone-200 px-4 py-3 text-sm text-stone-600">
+                No active courses for this session and semester.
+              </p>
+            ) : (
+              <>
+                <form onSubmit={handleAddStudents} className="mt-5 rounded-xl border border-stone-200 p-4 sm:p-5">
+                  <div className="mb-4">
+                    <h3 className="font-display text-base font-semibold text-stone-900">Add students manually</h3>
+                    <p className="mt-0.5 text-sm text-stone-500">Enter one roll number or a consecutive roll range.</p>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Active course</span>
+                      <select
+                        value={selectedCourseId}
+                        onChange={(event) => {
+                          setStudentRolls('')
+                          setSelectedCourseId(event.target.value)
+                        }}
+                        className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 outline-none transition-colors focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                      >
+                        {filteredCourses.map((course) => (
+                          <option key={course.id} value={course.id}>
+                            {course.code} — {course.title} ({course.department} {course.semester})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Student roll or range</span>
+                      <input
+                        value={studentRolls}
+                        onChange={(event) => setStudentRolls(event.target.value)}
+                        placeholder="2207001 or 2207001-2207023"
+                        className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 font-mono text-sm outline-none transition-colors focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                      />
+                    </label>
+                  </div>
+                  <div className="mt-4 flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={saving || !studentRolls.trim()}
+                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <Check size={16} /> {saving ? 'Adding...' : 'Add student(s) to course'}
+                    </button>
+                  </div>
+                </form>
+
+                <section className="mt-5 rounded-xl border border-dashed border-stone-300 bg-stone-50/50 p-4 sm:p-5">
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 rounded-lg bg-emerald-50 p-2 text-emerald-700">
+                      <UploadCloud size={18} />
+                    </div>
+                    <div>
+                      <h3 className="font-display text-base font-semibold text-stone-900">Bulk assignment</h3>
+                      <p className="mt-0.5 text-sm text-stone-500">Import an Excel or CSV file to assign multiple students.</p>
+                    </div>
+                  </div>
+                  <form onSubmit={handleBulkAssignment} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <label className="relative flex min-h-12 flex-1 cursor-pointer items-center gap-2 rounded-xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600 transition-colors hover:border-emerald-300">
+                      <UploadCloud size={17} className="shrink-0 text-emerald-700" />
+                      <span className="truncate">{assignmentFile?.name || 'Choose .xlsx or .csv file'}</span>
+                      <input type="file" accept=".xlsx,.csv" onChange={(event) => setAssignmentFile(event.target.files?.[0] ?? null)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+                      {assignmentFile && <button type="button" onClick={() => setAssignmentFile(null)} className="relative z-10 ml-auto text-stone-400 hover:text-stone-700" aria-label="Remove assignment file"><X size={15} /></button>}
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={uploading || !assignmentFile || !selectedSession || !selectedSemester}
+                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <UploadCloud size={16} /> {uploading ? 'Assigning...' : 'Auto-assign students'}
+                    </button>
+                  </form>
+                </section>
+              </>
+            )}
           </>
         )}
       </section>

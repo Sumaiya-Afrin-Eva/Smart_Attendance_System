@@ -347,18 +347,6 @@ export default function DashboardLayout() {
           />
         )}
 
-        {!collapsed && (user?.role === 'admin' || user?.role === 'eee_admin') && (
-          <div className="mx-3.5 mb-2.5 shrink-0 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 shadow-2xs">
-            <div className="flex items-center justify-between text-xs">
-              <span className="flex items-center gap-1.5 text-stone-700 font-medium">
-                <GraduationCap size={13} className="text-emerald-700" /> Student database
-              </span>
-              <span className="font-bold text-emerald-800">Active</span>
-            </div>
-            <p className="mt-1 text-xs text-stone-500">Admin-approved student roster</p>
-          </div>
-        )}
-
         {/* Logout Button (Replaced User Info) */}
         <div className="border-t border-[#f0eee6] p-3.5 mt-auto shrink-0">
           <button
