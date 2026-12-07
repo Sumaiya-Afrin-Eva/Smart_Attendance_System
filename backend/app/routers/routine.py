@@ -925,33 +925,56 @@ def _load_supplementary_3_2_slots() -> list[dict]:
         df = pd.read_csv(csv_file)
         slots = []
         for idx, row in df.iterrows():
-            c_code = str(row.get("Course", "")).strip()
+            c_code = str(row.get("Course", "") or row.get("Course Code", "")).strip()
             if not c_code or c_code.lower() in ("nan", "none"):
                 continue
             day = str(row.get("Day", "")).strip()
             start_t = str(row.get("Start Time", "")).strip()
             end_t = str(row.get("End Time", "")).strip()
-            slot_type = str(row.get("Slot Type", "")).strip()
-            teacher = str(row.get("Teacher / Lab / Class", "")).strip()
+            slot_type = str(row.get("Slot Type", "") or row.get("Course Type", "")).strip()
+            teacher = str(row.get("Teacher / Lab / Class", "") or row.get("Teacher", "")).strip()
             if teacher.lower() in ("nan", "none"):
                 teacher = ""
-            c_type = "Lab" if "Lab" in slot_type or "Sessional" in slot_type else "Theory"
+            sec = str(row.get("Section", "")).strip().upper()
+            if not sec or sec.lower() in ("nan", "none"):
+                sec = "A"
+            room = str(row.get("Room", "")).strip()
+            if not room or room.lower() in ("nan", "none"):
+                room = "TBA"
+            c_title = str(row.get("Course Title", "")).strip()
+            if c_title.lower() in ("nan", "none"):
+                c_title = ""
+            dept_val = str(row.get("Department", "CSE")).strip().upper() or "CSE"
+            if dept_val.lower() in ("nan", "none"):
+                dept_val = "CSE"
+            sem_val = str(row.get("Semester", "3-2")).strip() or "3-2"
+            if sem_val.lower() in ("nan", "none"):
+                sem_val = "3-2"
+            session_val = str(row.get("Session", "2023-2024")).strip() or "2023-2024"
+            if session_val.lower() in ("nan", "none"):
+                session_val = "2023-2024"
             base_code = _clean_course_code(c_code)
+            c_type = (
+                "Lab"
+                if "lab" in slot_type.lower() or "sessional" in slot_type.lower()
+                else ("Theory" if "theory" in slot_type.lower() else _derive_course_type(base_code))
+            )
             slots.append({
                 "row_num": 1000 + idx + 1,
                 "course_code": base_code,
-                "course_title": c_code,
+                "display_course_code": c_code,
+                "course_title": c_title,
                 "course_type": c_type,
-                "department": "CSE",
-                "semester": "3-2",
-                "section": "A",
+                "department": dept_val,
+                "semester": sem_val,
+                "section": sec,
                 "day": day,
                 "start_time": start_t,
                 "end_time": end_t,
                 "teacher_name": teacher,
-                "teachers_list": [t.strip() for t in teacher.split("+") if t.strip()],
-                "room": "306" if c_type == "Theory" else "Lab",
-                "session": "2025-2026",
+                "teachers_list": [t.strip() for t in re.split(r"\s*[\+/]\s*|\s+and\s+", teacher) if t.strip()],
+                "room": room,
+                "session": session_val,
             })
         return slots
     except Exception:
@@ -1258,10 +1281,11 @@ async def bulk_upload_routine(
                 ct.section = "Both"
                 db.flush()
 
+        routine_code = str(slot.get("display_course_code") or base_code).strip()
         existing_query = select(ClassRoutine).where(
             ClassRoutine.day == day,
             ClassRoutine.start_time == start_t,
-            ClassRoutine.course_code == base_code,
+            ClassRoutine.course_code == routine_code,
             ClassRoutine.section == sec,
         )
         if teacher_display_name:
@@ -1289,7 +1313,7 @@ async def bulk_upload_routine(
                 day=day,
                 start_time=start_t,
                 end_time=end_t,
-                course_code=base_code,
+                course_code=routine_code,
                 course_title=c_title,
                 course_type=c_type,
                 teacher_name=teacher_display_name,
@@ -2092,6 +2116,7 @@ def download_student_routine_pdf(
             day_slots = slots_data.get(day_name, [])
             occupied = [False] * 12
 
+            grouped_cells = {}
             for s in day_slots:
                 p_start = s["start_period"]
                 p_end = s["end_period"]
@@ -2100,7 +2125,9 @@ def download_student_routine_pdf(
                 for ci in range(c_s, c_e):
                     if ci < 12:
                         occupied[ci] = True
+                grouped_cells.setdefault((c_s, c_e), []).append(s)
 
+            for (c_s, c_e), cell_slots in grouped_cells.items():
                 x1 = col_xs[c_s]
                 x2 = col_xs[c_e]
                 ax.plot([x1, x1], [d_yt, d_yb], color="black", lw=0.6)
@@ -2108,8 +2135,20 @@ def download_student_routine_pdf(
 
                 cx = (x1 + x2) / 2.0
                 cy = (d_yt + d_yb) / 2.0
-                text = s["text"]
-                f_size = s.get("f_size", 5.0)
+
+                unique_texts = []
+                for cs in cell_slots:
+                    t = cs["text"]
+                    if t and t not in unique_texts:
+                        unique_texts.append(t)
+
+                if len(unique_texts) == 1:
+                    text = unique_texts[0]
+                    f_size = cell_slots[0].get("f_size", 5.0)
+                else:
+                    text = "\n".join(unique_texts)
+                    min_f = min(cs.get("f_size", 5.0) for cs in cell_slots)
+                    f_size = max(3.6, min_f - 0.8 * (len(unique_texts) - 1))
                 ax.text(cx, cy, text, ha="center", va="center", fontsize=f_size, weight="bold", linespacing=0.88)
 
             for group in [(1, 2, 3), (5, 6, 7), (9, 10, 11)]:

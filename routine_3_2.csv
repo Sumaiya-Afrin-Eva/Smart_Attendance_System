@@ -1,61 +1,45 @@
-Teacher / Lab / Class,Day,Start Time,End Time,Course,Slot Type
-Mr. Md. Nazirulhasan Shawon,Sunday,05:30 PM,06:10 PM,CSE 3209,Theory (1 period)
-Mst. Sadia Islam,Sunday,05:30 PM,06:10 PM,CSE 3209,Theory (1 period)
-Dr. Al-Mahmud,Sunday,06:10 PM,06:50 PM,CSE 3211,Theory (1 period)
-Mr. Kazi Saeed Alam,Sunday,06:10 PM,06:50 PM,CSE 3211,Theory (1 period)
-Dr. M. M. A. Hashem,Sunday,06:50 PM,07:30 PM,CSE 3219,Theory (1 period)
-Mr. Md. Abdus Salim Mollah,Sunday,06:50 PM,07:30 PM,CSE 3219,Theory (1 period)
-Dr. Al-Mahmud,Sunday,07:40 PM,08:20 PM,CSE 3211,Theory (1 period)
-Mr. Kazi Saeed Alam,Sunday,07:40 PM,08:20 PM,CSE 3211,Theory (1 period)
-Dr. M. M. A. Hashem,Sunday,08:20 PM,09:00 PM,CSE 3219,Theory (1 period)
-Mr. Md. Abdus Salim Mollah,Sunday,08:20 PM,09:00 PM,CSE 3219,Theory (1 period)
-Dr. Muhammad Aminul Haque,Sunday,09:50 PM,10:30 PM,CSE 3247,Theory (1 period)
-Dr. Md. Milon Hossain,Sunday,09:50 PM,10:30 PM,CSE 3247,Theory (1 period)
-Dr. Muhammad Aminul Haque,Sunday,10:30 PM,11:10 PM,CSE 3247,Theory (1 period)
-Dr. Md. Milon Hossain,Sunday,10:30 PM,11:10 PM,CSE 3247,Theory (1 period)
-Dr. Kazi Md. Rokibul Alam,Sunday,11:10 PM,11:50 PM,CSE 3217,Theory (1 period)
-Dr. Al-Mahmud,Sunday,11:10 PM,11:50 PM,CSE 3217,Theory (1 period)
-Dr. M. M. A. Hashem,Monday,05:30 PM,06:10 PM,CSE 3219c,Theory (1 period)
-Mr. Md. Abdus Salim Mollah,Monday,05:30 PM,06:10 PM,CSE 3219c,Theory (1 period)
-Dr. Al-Mahmud,Monday,06:10 PM,06:50 PM,CSE 3211c,Theory (1 period)
-Mr. Kazi Saeed Alam,Monday,06:10 PM,06:50 PM,CSE 3211c,Theory (1 period)
-Dr. M. M. A. Hashem,Monday,06:50 PM,07:30 PM,CSE 3219c,Theory (1 period)
-Mr. Md. Abdus Salim Mollah,Monday,06:50 PM,07:30 PM,CSE 3219c,Theory (1 period)
-Dr. Al-Mahmud,Monday,07:40 PM,08:20 PM,CSE 3211c,Theory (1 period)
-Mr. Kazi Saeed Alam,Monday,07:40 PM,08:20 PM,CSE 3211c,Theory (1 period)
-Dr. Muhammad Aminul Haque,Monday,09:00 PM,09:40 PM,CSE 3247c,Theory (1 period)
-Dr. Md. Milon Hossain,Monday,09:00 PM,09:40 PM,CSE 3247c,Theory (1 period)
-Mr. Md. Abdus Salim Mollah,Monday,09:50 PM,11:50 PM,CSE 3200,Sessional / Lab (3 periods)
-Mst. Sadia Islam,Monday,09:50 PM,11:50 PM,CSE 3200,Sessional / Lab (3 periods)
-Dr. K. M. Azharul Hasan,Tuesday,01:00 PM,03:00 PM,CSE 3210,Sessional / Lab (3 periods)
-Dr. Muhammad Sheikh Sadi,Tuesday,01:00 PM,03:00 PM,CSE 3210,Sessional / Lab (3 periods)
-Dr. Md. Milon Hossain,Tuesday,03:00 PM,05:00 PM,CSE 3218,Sessional / Lab (3 periods)
-Mr. Kazi Saeed Alam,Tuesday,03:00 PM,05:00 PM,CSE 3218,Sessional / Lab (3 periods)
-Dr. Sk. Imran Hossain,Tuesday,05:30 PM,07:30 PM,CSE 3212,Sessional / Lab (3 periods)
-Mr. Repon Islam,Tuesday,05:30 PM,07:30 PM,CSE 3212,Sessional / Lab (3 periods)
-Md. Badiuzzaman Shuvo,Tuesday,07:40 PM,09:40 PM,CSE 3220,Sessional / Lab (3 periods)
-Mr. Nabil Faiyaz Sadi,Tuesday,07:40 PM,09:40 PM,CSE 3220,Sessional / Lab (3 periods)
-Mr. Md. Abdus Salim Mollah,Tuesday,09:50 PM,11:50 PM,CSE 3200,Sessional / Lab (3 periods)
-Mst. Sadia Islam,Tuesday,09:50 PM,11:50 PM,CSE 3200,Sessional / Lab (3 periods)
-Dr. K. M. Azharul Hasan,Wednesday,03:00 PM,05:00 PM,CSE 3210,Sessional / Lab (3 periods)
-Dr. Muhammad Sheikh Sadi,Wednesday,03:00 PM,05:00 PM,CSE 3210,Sessional / Lab (3 periods)
-Dr. Sk. Imran Hossain,Wednesday,05:30 PM,07:30 PM,CSE 3212,Sessional / Lab (3 periods)
-Mr. Repon Islam,Wednesday,05:30 PM,07:30 PM,CSE 3212,Sessional / Lab (3 periods)
-Dr. Muhammad Aminul Haque,Wednesday,08:20 PM,09:00 PM,CSE 3247c,Theory (1 period)
-Dr. Md. Milon Hossain,Wednesday,08:20 PM,09:00 PM,CSE 3247c,Theory (1 period)
-Mr. Md. Nazirulhasan Shawon,Wednesday,09:50 PM,10:30 PM,CSE 3209c,Theory (1 period)
-Mst. Sadia Islam,Wednesday,09:50 PM,10:30 PM,CSE 3209c,Theory (1 period)
-Dr. Kazi Md. Rokibul Alam,Wednesday,10:30 PM,11:10 PM,CSE 3217c,Theory (1 period)
-Dr. Al-Mahmud,Wednesday,10:30 PM,11:10 PM,CSE 3217c,Theory (1 period)
-Md. Badiuzzaman Shuvo,Thursday,03:00 PM,05:00 PM,CSE 3220,Sessional / Lab (3 periods)
-Mr. Nabil Faiyaz Sadi,Thursday,03:00 PM,05:00 PM,CSE 3220,Sessional / Lab (3 periods)
-Dr. Kazi Md. Rokibul Alam,Thursday,05:30 PM,06:10 PM,CSE 3217,Theory (1 period)
-Dr. Al-Mahmud,Thursday,05:30 PM,06:10 PM,CSE 3217,Theory (1 period)
-Mr. Md. Nazirulhasan Shawon,Thursday,06:50 PM,07:30 PM,CSE 3209c,Theory (1 period)
-Mst. Sadia Islam,Thursday,06:50 PM,07:30 PM,CSE 3209c,Theory (1 period)
-Dr. Kazi Md. Rokibul Alam,Thursday,07:40 PM,08:20 PM,CSE 3217c,Theory (1 period)
-Dr. Al-Mahmud,Thursday,07:40 PM,08:20 PM,CSE 3217c,Theory (1 period)
-Mr. Md. Nazirulhasan Shawon,Thursday,08:20 PM,09:00 PM,CSE 3209,Theory (1 period)
-Mst. Sadia Islam,Thursday,08:20 PM,09:00 PM,CSE 3209,Theory (1 period)
-Dr. Md. Milon Hossain,Thursday,09:50 PM,11:50 PM,CSE 3218,Sessional / Lab (3 periods)
-Mr. Kazi Saeed Alam,Thursday,09:50 PM,11:50 PM,CSE 3218,Sessional / Lab (3 periods)
+Department,Semester,Section,Day,Start Time,End Time,Course,Course Title,Slot Type,Teacher / Lab / Class,Room,Session
+CSE,3-2,A,Sunday,08:00 AM,10:30 AM,CSE 3210,Artificial Intelligence Laboratory,Lab,Mr. Waliul Islam Sumon + Mst. Sadia Islam,CSE-305 (3210),2024-2025
+CSE,3-2,A,Sunday,10:40 AM,11:30 AM,CSE 3209c,Artificial Intelligence,Theory,Mr. Md Tajmilur Rahman + Mr. Waliul Islam Sumon,B-306,2024-2025
+CSE,3-2,A,Sunday,11:30 AM,12:20 PM,CSE 3211,Compiler Design,Theory,Dr. Md. Abdul Awal,B-306,2024-2025
+CSE,3-2,A,Sunday,12:20 PM,01:10 PM,CSE 3217,Mobile Computing,Theory,Ms. Most. Kaniz Fatema Isha,B-306,2024-2025
+CSE,3-2,A,Monday,08:00 AM,10:30 AM,CSE 3218,Mobile Computing Laboratory,Lab,Mr. Repon Islam + Ms. Most. Kaniz Fatema Isha,"CSE-103 (3212, 3218, 3220)",2024-2025
+CSE,3-2,A,Monday,10:40 AM,11:30 AM,CSE 3217c*,Mobile Computing,Theory,Mr. Repon Islam + Ms. Most. Kaniz Fatema Isha,B-102*,2024-2025
+CSE,3-2,A,Monday,11:30 AM,12:20 PM,CSE 3219*,Software Engineering and Project Management,Theory,Mr. Nabil Faiyaz Sadi,B-102*,2024-2025
+CSE,3-2,A,Monday,12:20 PM,01:10 PM,CSE 3209*,Artificial Intelligence,Theory,Mr. Waliul Islam Sumon,B-102*,2024-2025
+CSE,3-2,A,Monday,02:30 PM,05:00 PM,CSE 3220,Software Engineering and Project Management Laboratory,Lab,Mr. Md. Nazirulhasan Shawon + Mr. Nabil Faiyaz Sadi,"CSE-103 (3212, 3218, 3220)",2024-2025
+CSE,3-2,A,Tuesday,08:00 AM,10:30 AM,CSE 3210,Artificial Intelligence Laboratory,Lab,Mr. Waliul Islam Sumon + Mst. Sadia Islam,CSE-305 (3210),2024-2025
+CSE,3-2,A,Tuesday,10:40 AM,11:30 AM,CSE 3209,Artificial Intelligence,Theory,Mr. Md Tajmilur Rahman,B-306,2024-2025
+CSE,3-2,A,Tuesday,11:30 AM,12:20 PM,CSE 3219c,Software Engineering and Project Management,Theory,Mr. Nabil Faiyaz Sadi + Mr. Ehsanul Karim,B-306,2024-2025
+CSE,3-2,A,Tuesday,12:20 PM,01:10 PM,HUM 3247,Engineers and Society,Theory,Dr. M. M. A. Hashem,B-306,2024-2025
+CSE,3-2,A,Wednesday,08:00 AM,10:30 AM,CSE 3212,Compiler Design Laboratory,Lab,Dr. Md. Abdul Awal + Ms. Dola Das,"CSE-103 (3212, 3218, 3220)",2024-2025
+CSE,3-2,A,Wednesday,10:40 AM,01:10 PM,CSE 3200,System Development Project,Lab,Dr. M. M. A. Hashem,TBA,2024-2025
+CSE,3-2,A,Wednesday,02:30 PM,03:20 PM,HUM 3247,Engineers and Society,Theory,Mst. Sadia Islam,B-306,2024-2025
+CSE,3-2,A,Wednesday,03:20 PM,04:10 PM,CSE 3211c,Compiler Design,Theory,Dr. Md. Abdul Awal + Md. Badiuzzaman Shuvo,B-306,2024-2025
+CSE,3-2,A,Thursday,09:40 AM,10:30 AM,HUM 3247c*,Engineers and Society,Theory,Dr. M. M. A. Hashem + Mst. Sadia Islam,B-102*,2024-2025
+CSE,3-2,A,Thursday,10:40 AM,11:30 AM,CSE 3217*,Mobile Computing,Theory,Mr. Repon Islam,B-102*,2024-2025
+CSE,3-2,A,Thursday,11:30 AM,12:20 PM,CSE 3219*,Software Engineering and Project Management,Theory,Mr. Ehsanul Karim,B-102*,2024-2025
+CSE,3-2,A,Thursday,12:20 PM,01:10 PM,CSE 3211*,Compiler Design,Theory,Md. Badiuzzaman Shuvo,B-102*,2024-2025
+CSE,3-2,A,Thursday,02:30 PM,05:00 PM,CSE 3230,Technical Writing and Seminar,Lab,Dr. K. M. Azharul Hasan + Mr. Kazi Saeed Alam,CSE-306/501 (3230),2024-2025
+CSE,3-2,B,Sunday,08:00 AM,10:30 AM,CSE 3218,Mobile Computing Laboratory,Lab,Mr. Repon Islam + Ms. Most. Kaniz Fatema Isha,"CSE-103 (3212, 3218, 3220)",2024-2025
+CSE,3-2,B,Sunday,10:40 AM,11:30 AM,CSE 3217*,Mobile Computing,Theory,Ms. Most. Kaniz Fatema Isha,B-502*,2024-2025
+CSE,3-2,B,Sunday,11:30 AM,12:20 PM,CSE 3209c*,Artificial Intelligence,Theory,Mr. Md Tajmilur Rahman + Mr. Waliul Islam Sumon,B-502*,2024-2025
+CSE,3-2,B,Sunday,12:20 PM,01:10 PM,CSE 3211*,Compiler Design,Theory,Dr. Md. Abdul Awal,B-502*,2024-2025
+CSE,3-2,B,Sunday,02:30 PM,05:00 PM,CSE 3220,Software Engineering and Project Management Laboratory,Lab,Mr. Md. Nazirulhasan Shawon + Mr. Nabil Faiyaz Sadi,"CSE-103 (3212, 3218, 3220)",2024-2025
+CSE,3-2,B,Monday,09:40 AM,10:30 AM,CSE 3209,Artificial Intelligence,Theory,Mr. Waliul Islam Sumon,B-306,2024-2025
+CSE,3-2,B,Monday,10:40 AM,11:30 AM,CSE 3219,Software Engineering and Project Management,Theory,Mr. Nabil Faiyaz Sadi,B-306,2024-2025
+CSE,3-2,B,Monday,11:30 AM,12:20 PM,CSE 3217c,Mobile Computing,Theory,Mr. Repon Islam + Ms. Most. Kaniz Fatema Isha,B-306,2024-2025
+CSE,3-2,B,Monday,02:30 PM,05:00 PM,CSE 3210,Artificial Intelligence Laboratory,Lab,Mr. Waliul Islam Sumon + Mst. Sadia Islam,CSE-305 (3210),2024-2025
+CSE,3-2,B,Tuesday,08:00 AM,08:50 AM,CSE 3209,Artificial Intelligence,Theory,Mr. Md Tajmilur Rahman,B-306,2024-2025
+CSE,3-2,B,Tuesday,08:50 AM,09:40 AM,CSE 3219c,Software Engineering and Project Management,Theory,Mr. Nabil Faiyaz Sadi + Mr. Ehsanul Karim,B-306,2024-2025
+CSE,3-2,B,Tuesday,09:40 AM,10:30 AM,HUM 3247,Engineers and Society,Theory,Dr. M. M. A. Hashem,B-306,2024-2025
+CSE,3-2,B,Tuesday,10:40 AM,01:10 PM,CSE 3200,System Development Project,Lab,Dr. M. M. A. Hashem,TBA,2024-2025
+CSE,3-2,B,Tuesday,02:30 PM,05:00 PM,CSE 3212,Compiler Design Laboratory,Lab,Dr. Md. Abdul Awal + Ms. Dola Das,"CSE-103 (3212, 3218, 3220)",2024-2025
+CSE,3-2,B,Wednesday,10:40 AM,01:10 PM,CSE 3210,Artificial Intelligence Laboratory,Lab,Mr. Waliul Islam Sumon + Mst. Sadia Islam,CSE-305 (3210),2024-2025
+CSE,3-2,B,Wednesday,02:30 PM,03:20 PM,CSE 3211c,Compiler Design,Theory,Dr. Md. Abdul Awal + Md. Badiuzzaman Shuvo,B-306,2024-2025
+CSE,3-2,B,Wednesday,03:20 PM,04:10 PM,HUM 3247*,Engineers and Society,Theory,Mst. Sadia Islam,B-502*,2024-2025
+CSE,3-2,B,Thursday,08:50 AM,09:40 AM,CSE 3217,Mobile Computing,Theory,Mr. Repon Islam,B-306,2024-2025
+CSE,3-2,B,Thursday,09:40 AM,10:30 AM,CSE 3211,Compiler Design,Theory,Md. Badiuzzaman Shuvo,B-306,2024-2025
+CSE,3-2,B,Thursday,10:40 AM,11:30 AM,CSE 3219,Software Engineering and Project Management,Theory,Mr. Ehsanul Karim,B-306,2024-2025
+CSE,3-2,B,Thursday,11:30 AM,12:20 PM,HUM 3247c,Engineers and Society,Theory,Dr. M. M. A. Hashem + Mst. Sadia Islam,B-306,2024-2025
+CSE,3-2,B,Thursday,02:30 PM,05:00 PM,CSE 3230,Technical Writing and Seminar,Lab,Dr. K. M. Azharul Hasan + Mr. Kazi Saeed Alam,CSE-306/501 (3230),2024-2025
