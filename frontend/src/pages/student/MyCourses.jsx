@@ -26,32 +26,36 @@ export default function MyCourses() {
           {enrollments.map(({ semester, courses }) => {
             const totalCredits = courses.reduce((s, c) => s + c.credit, 0)
             return (
-              <Card
-                key={semester}
-                title={`Semester ${semester} Curriculum`}
-                subtitle={`${courses.length} Registered Courses · Total ${totalCredits} Credit Units`}
-                icon={BookOpen}
-              >
-                <div className="grid gap-3.5 p-6 sm:grid-cols-2">
-                  {courses.map((c) => (
-                    <div
-                      key={c.id}
-                      className="flex items-start justify-between gap-3.5 rounded-xl border border-stone-200/80 bg-stone-50/40 p-4.5 transition-all duration-150 hover:border-emerald-300 hover:bg-emerald-50/20 hover:shadow-2xs"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2.5">
-                          <span className="font-display text-sm font-bold text-stone-900 font-mono">{c.code}</span>
-                          <Badge tone={c.type === 'Lab' ? 'cyan' : 'slate'} className="text-xs">
-                            {c.type}
-                          </Badge>
-                        </div>
-                        <p className="mt-1.5 font-display text-base font-semibold text-stone-900 leading-snug">{c.title}</p>
-                        <p className="mt-1 text-xs sm:text-sm font-medium text-stone-500 font-mono">{c.credit} Credit Units</p>
-                      </div>
-                    </div>
-                  ))}
+              <section key={semester} aria-label={`Semester ${semester} curriculum`}>
+                <div className="mb-3 flex items-center gap-3">
+                  <BookOpen size={20} className="shrink-0 text-emerald-700" aria-hidden="true" />
+                  <div>
+                    <h3 className="font-display text-base font-semibold tracking-tight text-stone-900">
+                      Semester {semester} Curriculum
+                    </h3>
+                    <p className="mt-0.5 text-xs text-stone-500 sm:text-sm">
+                      {courses.length} Registered Courses · Total {totalCredits} Credit Units
+                    </p>
+                  </div>
                 </div>
-              </Card>
+                <ul className="divide-y divide-stone-200/70">
+                  {courses.map((c) => (
+                    <li
+                      key={c.id}
+                      className="grid gap-1.5 px-2 py-4 transition-colors hover:bg-emerald-50/40 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,2fr)_auto] sm:items-center sm:gap-5"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-display text-sm font-bold text-stone-900 font-mono">{c.code}</span>
+                        <Badge tone={c.type === 'Lab' ? 'cyan' : 'slate'} className="text-xs">
+                          {c.type}
+                        </Badge>
+                      </div>
+                      <p className="min-w-0 font-display text-base font-semibold leading-snug text-stone-900">{c.title}</p>
+                      <p className="text-xs font-medium text-stone-500 font-mono sm:text-right">{c.credit} Credit Units</p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )
           })}
         </div>
