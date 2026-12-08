@@ -565,16 +565,12 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
         <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs space-y-4">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-400">Role-Based Workspaces</p>
               <div className="mt-1.5 flex items-center gap-2.5">
-                <h3 className="font-display text-2xl font-bold text-stone-900">Department Workspaces</h3>
+                <h3 className="font-display text-2xl font-bold text-stone-900">Department dashboards</h3>
                 <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-semibold text-stone-600 ring-1 ring-stone-200">
                   {filteredSuperLinks.length} / {superLinks.length}
                 </span>
               </div>
-              <p className="mt-1 text-xs text-stone-500">
-                Enter any department workspace as Super Admin (actions are logged under Super Admin), or edit an administrator from its row.
-              </p>
             </div>
             {dashboardHasActiveFilter && (
               <button
@@ -751,7 +747,7 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
                             </p>
                           )}
                           <p className="mt-0.5 truncate text-xs text-stone-500">
-                            {email ? `${email} · ` : ''}Open as Super Admin
+                            {email ? `${email} · ` : ''}Open dashboard &amp; switch view
                           </p>
                         </div>
                       </div>
