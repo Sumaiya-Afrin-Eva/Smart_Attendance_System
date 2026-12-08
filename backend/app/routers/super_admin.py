@@ -40,8 +40,31 @@ class SuperAdminTenureCreate(BaseModel):
         return cleaned or None
 
 
-class SuperAdminTenureEndUpdate(BaseModel):
-    ends_at: datetime
+class SuperAdminTenureUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    email: EmailStr | None = None
+    department: str | None = Field(default=None, max_length=60)
+    designation: str | None = Field(default=None, max_length=80)
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    clear_end_date: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Name must contain at least two characters.")
+        return cleaned
+
+    @field_validator("department", "designation")
+    @classmethod
+    def clean_optional_fields(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
 
 
 def _utc_naive(value: datetime) -> datetime:
@@ -72,6 +95,8 @@ def _term_output(term: SuperAdminTenure, user: User, now: datetime) -> dict:
         "user_id": user.id,
         "name": user.name,
         "email": user.email,
+        "department": user.admin_department,
+        "designation": user.admin_designation,
         "starts_at": _utc_iso(term.starts_at),
         "ends_at": _utc_iso(term.ends_at),
         "status": _status_for(term, now),
@@ -233,9 +258,9 @@ def create_super_admin_tenure(
 
 
 @router.patch("/{term_id}")
-def update_super_admin_tenure_end(
+def update_super_admin_tenure(
     term_id: int,
-    body: SuperAdminTenureEndUpdate,
+    body: SuperAdminTenureUpdate,
     actor: User = Depends(require_role("super_admin")),
     db: Session = Depends(get_db),
 ):
@@ -243,36 +268,74 @@ def update_super_admin_tenure_end(
     if term is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Super Admin appointment not found.")
 
+    user = db.get(User, term.user_id)
+    if user is None:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Appointment account not found.")
+
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     if term.ends_at is not None and term.ends_at <= now:
         raise HTTPException(status.HTTP_409_CONFLICT, "Expired appointments cannot be changed.")
 
-    ends_at = _utc_naive(body.ends_at)
-    if ends_at <= term.starts_at:
+    new_starts_at = _utc_naive(body.starts_at) if body.starts_at is not None else term.starts_at
+    if body.clear_end_date:
+        new_ends_at = None
+    elif body.ends_at is not None:
+        new_ends_at = _utc_naive(body.ends_at)
+    else:
+        new_ends_at = term.ends_at
+
+    if new_ends_at is not None and new_ends_at <= new_starts_at:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "The appointment end must be after its start.",
         )
-    _ensure_no_overlap(db, term.starts_at, ends_at, excluded_term_id=term.id)
 
+    _ensure_no_overlap(db, new_starts_at, new_ends_at, excluded_term_id=term.id)
+
+    if body.email is not None:
+        new_email = str(body.email).strip().lower()
+        if new_email != user.email:
+            conflict = db.scalar(select(User).where(User.email == new_email))
+            if conflict and conflict.id != user.id:
+                raise HTTPException(status.HTTP_409_CONFLICT, f"Email '{new_email}' is already used by another account.")
+            user.email = new_email
+
+    if body.name is not None:
+        user.name = body.name
+    if "department" in body.model_fields_set:
+        user.admin_department = body.department
+    if "designation" in body.model_fields_set:
+        user.admin_designation = body.designation
+
+    previous_start = term.starts_at
     previous_end = term.ends_at
-    term.ends_at = ends_at
-    user = db.get(User, term.user_id)
-    if ends_at <= now and user is not None:
+    term.starts_at = new_starts_at
+    term.ends_at = new_ends_at
+
+    if new_ends_at is not None and new_ends_at <= now:
         user.is_active = False
+
     record_audit(
         db,
         action="update_super_admin_tenure",
         action_category="update",
         entity_type="super_admin_tenure",
         entity_id=term.id,
-        target_label=user.email if user else str(term.user_id),
+        target_label=user.email,
         actor=actor,
-        summary=f"Updated Super Admin appointment end date for {user.name if user else term.user_id}",
-        details={"previous_ends_at": _utc_iso(previous_end), "ends_at": _utc_iso(ends_at)},
+        summary=f"Updated Super Admin appointment for {user.name}",
+        details={
+            "name": user.name,
+            "email": user.email,
+            "department": user.admin_department,
+            "designation": user.admin_designation,
+            "previous_starts_at": _utc_iso(previous_start),
+            "starts_at": _utc_iso(new_starts_at),
+            "previous_ends_at": _utc_iso(previous_end),
+            "ends_at": _utc_iso(new_ends_at),
+        },
     )
     db.commit()
     db.refresh(term)
-    if user is None:
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Appointment account not found.")
+    db.refresh(user)
     return _term_output(term, user, now)
