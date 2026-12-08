@@ -2,7 +2,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { FullPageSpinner } from './ui'
 
-export default function ProtectedRoute({ role, setupStep }) {
+export default function ProtectedRoute({ role, setupStep, allowSuperAdmin = true }) {
   const { user, onboarding, loading } = useAuth()
 
   if (loading) return <FullPageSpinner />
@@ -10,11 +10,20 @@ export default function ProtectedRoute({ role, setupStep }) {
 
   const isRoleAllowed = () => {
     if (!user) return false
-    if (user.role === 'super_admin') return true
     const roleList = Array.isArray(role) ? role : [role]
+    if (user.role === 'super_admin') {
+      return allowSuperAdmin || roleList.includes('super_admin')
+    }
     if (roleList.includes(user.role)) return true
-    if (roleList.includes('admin') && (user.role.endsWith('_admin') || user.role === 'admin')) return true
-    if (roleList.includes('system_admin') && (user.role.endsWith('_system_admin') || user.role === 'system_admin')) return true
+    if (roleList.includes('system_admin') && user.role.endsWith('_system_admin')) return true
+    if (
+      roleList.includes('admin')
+      && user.role.endsWith('_admin')
+      && !user.role.endsWith('_system_admin')
+      && user.role !== 'super_admin'
+    ) {
+      return true
+    }
     return false
   }
 

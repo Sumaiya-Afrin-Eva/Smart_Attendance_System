@@ -496,6 +496,11 @@ export default function AdminCourses() {
                       <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700 ring-1 ring-emerald-200">{course.semester}</span>
                       <span className="rounded-full bg-sky-50 px-2.5 py-1 text-sky-700 ring-1 ring-sky-200">{course.type}</span>
                       <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700 ring-1 ring-amber-200">{course.department}</span>
+                      {course.assigned_by && (
+                        <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-indigo-700 ring-1 ring-indigo-200">
+                          Added by: {course.assigned_by}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -537,6 +542,11 @@ export default function AdminCourses() {
                     <p className="mt-2 text-sm font-semibold text-stone-900 break-words">
                       {course.teacher_name || <span className="text-stone-400 font-normal italic">Unassigned</span>}
                     </p>
+                    {course.teacher_name && course.teacher_assigned_by && (
+                      <p className="mt-1 text-[11px] font-medium text-indigo-700">
+                        Assigned by: {course.teacher_assigned_by}
+                      </p>
+                    )}
                   </div>
                   <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
                     <div className="flex items-center gap-2 text-stone-500"><Users size={15} /> <span className="text-[11px] font-semibold uppercase tracking-[0.18em]">Credits</span></div>
