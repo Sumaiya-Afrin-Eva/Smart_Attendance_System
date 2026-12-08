@@ -81,6 +81,9 @@ export default function Login() {
         })
         return
       }
+      if (!signedIn?.role) {
+        throw new Error('Sign-in did not return a valid account. Please try again or contact the administrator.')
+      }
       const destination = getDestination(signedIn)
       navigate(destination, { replace: true })
     } catch (err) {
@@ -322,7 +325,7 @@ export default function Login() {
                     <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3.5 text-xs text-emerald-900">
                       <p className="font-bold">Access code verified for {setupPrompt.name || setupPrompt.email}</p>
                       <p className="mt-1 text-emerald-800">
-                        Set your personal password now. From your next login onward, you will sign in with email and password only (no access code needed).
+                        Set your personal password now. After setup, sign in with your email and password.
                       </p>
                     </div>
 

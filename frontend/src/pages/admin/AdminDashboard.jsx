@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import {
   BookOpen,
   BriefcaseBusiness,
@@ -221,6 +221,13 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
   const { user, enterDepartmentWorkspace, exitDepartmentWorkspace } = useAuth()
   const navigate = useNavigate()
   
+  // Super Admin department dashboard list filters
+  const [dashboardSearch, setDashboardSearch] = useState('')
+  const [dashboardDept, setDashboardDept] = useState('ALL')
+  const [dashboardType, setDashboardType] = useState('ALL') // ALL | system | student
+  const dashboardSearchId = useId()
+  const dashboardDeptId = useId()
+
   // Teachers filters
   const [teacherSearch, setTeacherSearch] = useState('')
   const [teacherDept, setTeacherDept] = useState('ALL')
@@ -385,7 +392,7 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
     if (kiosksList && kiosksList.length > 0) {
       const items = []
       kiosksList.forEach((k) => {
-        const code = k.dept_code
+        const code = (k.dept_code || '').trim().toUpperCase()
         const isCSE = code === 'CSE'
         const sysPath = k.system_admin_dashboard || (isCSE ? '/admin/system-admin' : `/admin/${code.toLowerCase()}-system-admin`)
         const stuPath = k.student_admin_dashboard || (isCSE ? '/admin/student-admin' : `/admin/${code.toLowerCase()}-student-admin`)
@@ -393,7 +400,11 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
         items.push({
           label: `${code} System Admin`,
           dept: code,
+          department: code,
+          deptName: k.dept_name || '',
           scopeType: 'system',
+          type: 'system',
+          email: k.system_admin_email || '',
           path: sysPath,
           icon: Shield,
           adminName: k.system_admin?.name || `${code} System Administrator`,
@@ -404,7 +415,11 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
         items.push({
           label: `${code} Student Admin`,
           dept: code,
+          department: code,
+          deptName: k.dept_name || '',
           scopeType: 'student',
+          type: 'student',
+          email: k.student_admin_email || '',
           path: stuPath,
           icon: GraduationCap,
           adminName: k.student_admin?.name || `${code} Student Administrator`,
@@ -416,15 +431,17 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
       return items
     }
     return [
-      { label: 'CSE System Admin', dept: 'CSE', scopeType: 'system', path: '/admin/system-admin', icon: Shield, adminName: 'CSE System Administrator', adminEmail: 'sysadmin@kuet.ac.bd', mustSetPassword: false, accessCode: null },
-      { label: 'CSE Student Admin', dept: 'CSE', scopeType: 'student', path: '/admin/student-admin', icon: GraduationCap, adminName: 'CSE Student Administrator', adminEmail: 'admin@kuet.ac.bd', mustSetPassword: false, accessCode: null },
-      { label: 'EEE System Admin', dept: 'EEE', scopeType: 'system', path: '/admin/eee-system-admin', icon: Shield, adminName: 'EEE System Administrator', adminEmail: 'eee.system.admin@kuet.ac.bd', mustSetPassword: false, accessCode: null },
-      { label: 'EEE Student Admin', dept: 'EEE', scopeType: 'student', path: '/admin/eee-student-admin', icon: GraduationCap, adminName: 'EEE Student Administrator', adminEmail: 'eee.student.admin@kuet.ac.bd', mustSetPassword: false, accessCode: null },
+      { label: 'CSE System Admin', dept: 'CSE', department: 'CSE', deptName: 'Computer Science and Engineering', scopeType: 'system', type: 'system', email: 'sysadmin@kuet.ac.bd', path: '/admin/system-admin', icon: Shield, adminName: 'CSE System Administrator', adminEmail: 'sysadmin@kuet.ac.bd', mustSetPassword: false, accessCode: null },
+      { label: 'CSE Student Admin', dept: 'CSE', department: 'CSE', deptName: 'Computer Science and Engineering', scopeType: 'student', type: 'student', email: 'admin@kuet.ac.bd', path: '/admin/student-admin', icon: GraduationCap, adminName: 'CSE Student Administrator', adminEmail: 'admin@kuet.ac.bd', mustSetPassword: false, accessCode: null },
+      { label: 'EEE System Admin', dept: 'EEE', department: 'EEE', deptName: 'Electrical and Electronic Engineering', scopeType: 'system', type: 'system', email: 'eee.system.admin@kuet.ac.bd', path: '/admin/eee-system-admin', icon: Shield, adminName: 'EEE System Administrator', adminEmail: 'eee.system.admin@kuet.ac.bd', mustSetPassword: false, accessCode: null },
+      { label: 'EEE Student Admin', dept: 'EEE', department: 'EEE', deptName: 'Electrical and Electronic Engineering', scopeType: 'student', type: 'student', email: 'eee.student.admin@kuet.ac.bd', path: '/admin/eee-student-admin', icon: GraduationCap, adminName: 'EEE Student Administrator', adminEmail: 'eee.student.admin@kuet.ac.bd', mustSetPassword: false, accessCode: null },
     ]
   }, [kiosksList])
 
+  const superLinks = departmentWorkspaces
+
   const handleEnterWorkspace = (item) => {
-    enterDepartmentWorkspace(item.dept, item.scopeType)
+    enterDepartmentWorkspace(item.dept || item.department, item.scopeType || item.type)
     navigate(item.path)
   }
 
@@ -480,6 +497,38 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
     setTimeout(() => setCopiedCode(null), 2000)
   }
 
+  const superDepartments = useMemo(
+    () => Array.from(new Set(superLinks.map((l) => l.department).filter(Boolean))).sort(),
+    [superLinks]
+  )
+
+  const dashboardHasActiveFilter = Boolean(
+    dashboardSearch.trim() || dashboardDept !== 'ALL' || dashboardType !== 'ALL'
+  )
+
+  const filteredSuperLinks = useMemo(() => {
+    const q = dashboardSearch.trim().toLowerCase()
+    return superLinks.filter((link) => {
+      if (dashboardDept !== 'ALL' && link.department !== dashboardDept) return false
+      if (dashboardType !== 'ALL' && link.type !== dashboardType) return false
+      if (q) {
+        const haystack = [
+          link.label,
+          link.department,
+          link.deptName,
+          link.type,
+          link.email,
+          link.path,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+        if (!haystack.includes(q)) return false
+      }
+      return true
+    })
+  }, [superLinks, dashboardSearch, dashboardDept, dashboardType])
+
   return (
     <div className="space-y-6">
       <section className="rounded-2xl border border-stone-200 bg-[#f4f3f1] p-5 shadow-2xs">
@@ -502,15 +551,33 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
       </section>
 
       {isSuper && (
-        <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs">
-          <div className="flex items-center justify-between gap-3">
+        <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs space-y-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-400">Role-Based Workspaces</p>
-              <h3 className="mt-1.5 text-2xl font-bold text-stone-900">Department Workspaces</h3>
+              <div className="mt-1.5 flex items-center gap-2.5">
+                <h3 className="font-display text-2xl font-bold text-stone-900">Department Workspaces</h3>
+                <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-semibold text-stone-600 ring-1 ring-stone-200">
+                  {filteredSuperLinks.length} / {superLinks.length}
+                </span>
+              </div>
               <p className="mt-1 text-xs text-stone-500">
-                Enter any department workspace as Super Admin (actions are logged under Super Admin), or click the Edit button on any card to change/replace that administrator.
+                Enter any department workspace as Super Admin (actions are logged under Super Admin), or edit an administrator from its row.
               </p>
             </div>
+            {dashboardHasActiveFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDashboardSearch('')
+                  setDashboardDept('ALL')
+                  setDashboardType('ALL')
+                }}
+                className="self-start sm:self-auto text-xs font-semibold text-rose-600 hover:text-rose-700 cursor-pointer"
+              >
+                Reset Filters
+              </button>
+            )}
           </div>
 
           {adminNotice && (
@@ -544,59 +611,166 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
             </div>
           )}
 
-          <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            {departmentWorkspaces.map((item) => {
-              const { label, path, icon: Icon } = item
-              return (
-                <div
-                  key={path}
-                  onClick={() => handleEnterWorkspace(item)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleEnterWorkspace(item) }}
-                  className="group relative rounded-2xl border border-stone-200 bg-stone-50 p-4 text-left transition hover:border-emerald-200 hover:bg-emerald-50/50 cursor-pointer"
+          {/* Search & Dept / System / Student Filters */}
+          <div className="space-y-3">
+            <div className="relative flex w-full items-center rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm text-stone-700 transition focus-within:border-emerald-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-emerald-500/20">
+              <Search size={17} className="mr-2.5 shrink-0 text-stone-400" />
+              <label htmlFor={dashboardSearchId} className="sr-only">
+                Search department dashboards
+              </label>
+              <input
+                id={dashboardSearchId}
+                type="text"
+                placeholder="Search by department, admin type (system / student), or email..."
+                value={dashboardSearch}
+                onChange={(e) => setDashboardSearch(e.target.value)}
+                className="w-full bg-transparent text-sm text-stone-800 outline-none placeholder:text-stone-400"
+              />
+              {dashboardSearch && (
+                <button
+                  type="button"
+                  onClick={() => setDashboardSearch('')}
+                  className="ml-2 rounded bg-stone-200/70 px-2 py-0.5 text-xs font-semibold text-stone-500 hover:text-stone-700 cursor-pointer"
                 >
-                  <div className="mb-3 flex items-start justify-between gap-2">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800">
-                      <Icon size={18} />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={(e) => openEditAdminModal(e, item)}
-                      title={`Edit or replace ${label}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-600 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 cursor-pointer"
-                    >
-                      <Pencil size={12} />
-                      <span>Edit</span>
-                    </button>
-                  </div>
-                  <p className="text-base font-bold text-stone-900">{label}</p>
-                  {item.adminEmail && (
-                    <p className="mt-0.5 truncate text-[11px] text-stone-500" title={item.adminEmail}>
-                      {item.adminEmail}
-                    </p>
-                  )}
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-emerald-800">Enter as Super Admin →</span>
-                    {item.mustSetPassword && item.accessCode && (
+                  Clear
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor={dashboardDeptId} className="text-xs font-semibold text-stone-500">
+                    Dept:
+                  </label>
+                  <select
+                    id={dashboardDeptId}
+                    value={dashboardDept}
+                    onChange={(e) => setDashboardDept(e.target.value)}
+                    className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-semibold text-stone-700 outline-none focus:border-emerald-500 focus:bg-white cursor-pointer"
+                  >
+                    <option value="ALL">All Departments</option>
+                    {superDepartments.map((deptCode) => (
+                      <option key={deptCode} value={deptCode}>
+                        {deptCode}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="inline-flex items-center rounded-xl border border-stone-200 bg-stone-50 p-0.5" role="group" aria-label="Filter dashboard type">
+                  {[
+                    { value: 'ALL', label: 'All' },
+                    { value: 'system', label: 'System' },
+                    { value: 'student', label: 'Student' },
+                  ].map((opt) => {
+                    const active = dashboardType === opt.value
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setDashboardType(opt.value)}
+                        className={`rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                          active
+                            ? 'bg-emerald-800 text-white shadow-2xs'
+                            : 'text-stone-600 hover:text-stone-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Dashboard List */}
+          {filteredSuperLinks.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-stone-200 p-8 text-center text-sm text-stone-400">
+              No department dashboards found matching the selected filters.
+            </div>
+          ) : (
+            <ul className="max-h-[420px] divide-y divide-stone-100 overflow-y-auto rounded-xl border border-stone-200 bg-white">
+              {filteredSuperLinks.map((link) => {
+                const { label, path, department: deptCode, type, email, icon: Icon } = link
+                const isSystem = type === 'system'
+                return (
+                  <li key={path}>
+                    <div className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-emerald-50/50">
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleCopyCode(item.accessCode, path)
-                        }}
-                        title="Click to copy one-time access code"
-                        className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                        onClick={() => handleEnterWorkspace(link)}
+                        className="group flex min-w-0 flex-1 items-center justify-between gap-4 text-left cursor-pointer"
                       >
-                        {copiedCode === path ? <Check size={10} /> : <KeyRound size={10} />}
-                        <span>{copiedCode === path ? 'Copied' : item.accessCode}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <div
+                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ${
+                            isSystem
+                              ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
+                              : 'bg-sky-50 text-sky-800 ring-sky-200'
+                          }`}
+                        >
+                          <Icon size={18} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold text-sm text-stone-900 group-hover:text-emerald-900">
+                              {label}
+                            </p>
+                            <span className="rounded-md bg-stone-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-stone-700 ring-1 ring-stone-200">
+                              {deptCode}
+                            </span>
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                isSystem
+                                  ? 'bg-purple-50 text-purple-800 ring-1 ring-purple-200'
+                                  : 'bg-blue-50 text-blue-800 ring-1 ring-blue-200'
+                              }`}
+                            >
+                              {isSystem ? 'System' : 'Student'}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate text-xs text-stone-500">
+                            {email ? `${email} · ` : ''}Open as Super Admin
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-semibold text-stone-700 transition group-hover:border-emerald-300 group-hover:bg-white group-hover:text-emerald-800">
+                        <span className="hidden sm:inline">Open</span>
+                        <ArrowUpRight size={14} />
+                      </span>
+                    </button>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {link.mustSetPassword && link.accessCode && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyCode(link.accessCode, path)}
+                            title="Click to copy one-time access code"
+                            className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-1 font-mono text-[10px] font-bold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                          >
+                            {copiedCode === path ? <Check size={10} /> : <KeyRound size={10} />}
+                            <span>{copiedCode === path ? 'Copied' : 'Copy code'}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => openEditAdminModal(e, link)}
+                          title={`Edit or replace ${label}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-600 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 cursor-pointer"
+                        >
+                          <Pencil size={12} />
+                          <span>Edit</span>
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </section>
       )}
 

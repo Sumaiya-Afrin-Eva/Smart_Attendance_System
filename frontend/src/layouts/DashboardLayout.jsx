@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   Bell, BookOpen, CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, FileText,
   GraduationCap, LayoutDashboard, LogOut, Menu, Radio, Settings,
-  Scan, ShieldAlert, UserRound, Users, X, Clock,
+  Scan, ScrollText, ShieldAlert, UserRound, Users, X, Clock,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 
@@ -53,6 +53,7 @@ export const NAV = {
   super_admin: [
     { to: '/admin/super-admin', label: 'Super Admin Dashboard', icon: LayoutDashboard, end: true },
     { to: '/admin/kiosks', label: 'Kiosk & Admin Setup', icon: Scan },
+    { to: '/admin/audit-logs', label: 'Audit Log', icon: ScrollText },
     { to: '/admin/settings', label: 'System Settings', icon: Settings },
   ],
 }

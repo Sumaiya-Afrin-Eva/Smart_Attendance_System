@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Bell, Check, Clock3, X } from 'lucide-react'
 import api, { errorMessage } from '../../lib/api'
 
@@ -6,21 +6,31 @@ export default function ScheduleChangeRequestsPanel() {
   const [requests, setRequests] = useState([])
   const [error, setError] = useState('')
   const [workingId, setWorkingId] = useState(null)
+  const requestVersion = useRef(0)
 
   async function loadRequests() {
+    const version = ++requestVersion.current
     try {
-      const { data } = await api.get('/admin/schedule-change-requests')
+      const { data } = await api.get('/admin/schedule-change-requests', {
+        params: { request_status: 'pending' },
+      })
+      if (version !== requestVersion.current) return
       setRequests(data)
       setError('')
     } catch (requestError) {
+      if (version !== requestVersion.current) return
       setError(errorMessage(requestError, 'Could not load schedule change notifications.'))
     }
   }
 
   useEffect(() => {
     loadRequests()
-    const timer = window.setInterval(loadRequests, 30000)
-    return () => window.clearInterval(timer)
+    const timer = window.setInterval(loadRequests, 5000)
+    window.addEventListener('focus', loadRequests)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', loadRequests)
+    }
   }, [])
 
   async function decide(requestId, status) {
@@ -28,6 +38,8 @@ export default function ScheduleChangeRequestsPanel() {
     setError('')
     try {
       await api.patch(`/admin/schedule-change-requests/${requestId}`, { status })
+      requestVersion.current += 1
+      setRequests((current) => current.filter((request) => request.id !== requestId))
       await loadRequests()
     } catch (requestError) {
       setError(errorMessage(requestError, 'Could not update this schedule request.'))

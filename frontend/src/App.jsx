@@ -30,6 +30,7 @@ import StudentCourseAssignments from './pages/admin/StudentCourseAssignments'
 import SecurityAlerts from './pages/admin/SecurityAlerts'
 import SystemSettings from './pages/admin/SystemSettings'
 import KioskManagement from './pages/admin/KioskManagement'
+import AuditLogs from './pages/admin/AuditLogs'
 
 import FaceLab from './pages/biometrics/FaceLab'
 import { useAuth } from './context/AuthContext'
@@ -165,11 +166,11 @@ export default function App() {
       <Route element={<ProtectedRoute role={['admin', 'system_admin', 'eee_system_admin', 'eee_admin', 'super_admin']} />}>
         <Route path="/admin" element={<DashboardLayout />}>
           <Route index element={<AdminDashboardRouter />} />
-
           {/* Super Admin exclusive pages */}
           <Route element={<ProtectedRoute role="super_admin" />}>
             <Route path="super-admin" element={<AdminDashboard mode="super" department="All" roleType="Super Admin" />} />
             <Route path="kiosks" element={<KioskManagement />} />
+            <Route path="audit-logs" element={<AuditLogs />} />
             <Route path="settings" element={<SystemSettings />} />
           </Route>
 

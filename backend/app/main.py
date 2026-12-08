@@ -14,7 +14,7 @@ from .database import Base, SessionLocal, engine
 from .models import (
     AdminSetting, Course, Enrollment, StudentProfile, StudentRoster, StudentSemesterFaceEnrollment, SystemMigration,
 )
-from .routers import auth, courses, devices, face, kiosks, routine, students
+from .routers import audit, auth, courses, devices, face, kiosks, routine, students
 
 
 def ensure_seed_settings() -> None:
@@ -333,6 +333,49 @@ def ensure_database_schema() -> None:
         """)
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_course_teachers_course ON course_teachers (course_id)")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_course_teachers_teacher ON course_teachers (teacher_id)")
+
+        # Ensure audit_logs table exists
+        conn.exec_driver_sql("""
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id INTEGER PRIMARY KEY,
+                created_at TIMESTAMP,
+                action VARCHAR(40) NOT NULL,
+                action_category VARCHAR(30) NOT NULL,
+                actor_id INTEGER,
+                actor_name VARCHAR(120),
+                actor_email VARCHAR(255),
+                actor_role VARCHAR(40),
+                entity_type VARCHAR(50) NOT NULL,
+                entity_id VARCHAR(80),
+                target_label VARCHAR(255),
+                department VARCHAR(40),
+                course_code VARCHAR(30),
+                course_title VARCHAR(150),
+                session VARCHAR(30),
+                term VARCHAR(20),
+                teacher_id INTEGER,
+                teacher_name VARCHAR(120),
+                student_id INTEGER,
+                student_roll VARCHAR(30),
+                student_name VARCHAR(120),
+                summary VARCHAR(500) NOT NULL,
+                details TEXT,
+                ip_address VARCHAR(64),
+                status VARCHAR(20) NOT NULL DEFAULT 'success'
+            )
+        """)
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_audit_logs_created_at ON audit_logs (created_at)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_audit_logs_action ON audit_logs (action)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_audit_logs_action_category ON audit_logs (action_category)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_audit_logs_actor_role ON audit_logs (actor_role)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_audit_logs_department ON audit_logs (department)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_audit_logs_course_code ON audit_logs (course_code)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_audit_logs_session ON audit_logs (session)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_audit_logs_term ON audit_logs (term)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_audit_logs_teacher_name ON audit_logs (teacher_name)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_audit_logs_student_roll ON audit_logs (student_roll)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_audit_logs_created_action ON audit_logs (created_at, action)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_audit_logs_dept_term_session ON audit_logs (department, term, session)")
 
     migrate_course_code_uniqueness()
     sync_course_teachers_from_routine()
@@ -692,6 +735,7 @@ app.include_router(routine.router)
 app.include_router(students.router)
 app.include_router(face.router)
 app.include_router(kiosks.router)
+app.include_router(audit.router)
 
 
 @app.get("/api/health")

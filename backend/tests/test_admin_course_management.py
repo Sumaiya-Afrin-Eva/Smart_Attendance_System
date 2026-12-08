@@ -761,3 +761,87 @@ def test_admin_course_unassign_specific_teacher_from_multiple():
     assert 'teacher_name' not in data2
     assert len(data2['assignments']) == 0
 
+
+def test_system_admin_can_upload_and_serve_teacher_photo(tmp_path, monkeypatch):
+    from app.models import TeacherProfile
+    from app.routers import courses as courses_router
+
+    reset_db()
+    monkeypatch.setattr(courses_router.settings, 'storage_dir', tmp_path)
+
+    with SessionLocal() as db:
+        sysadmin = User(email='sysadmin@kuet.ac.bd', name='CSE System Admin', role='system_admin', password_hash='x')
+        eee_sysadmin = User(email='eee_sys@kuet.ac.bd', name='EEE System Admin', role='eee_system_admin', password_hash='x')
+        db.add_all([sysadmin, eee_sysadmin])
+        db.commit()
+        cse_token = create_token(sysadmin)
+        eee_token = create_token(eee_sysadmin)
+
+    client = TestClient(app)
+
+    # 1. Create teacher without photo
+    create_res = client.post(
+        '/api/admin/teachers',
+        headers={'Authorization': f'Bearer {cse_token}'},
+        json={
+            'name': 'Dr. Al-Mahmud',
+            'email': 'mahmud@kuet.ac.bd',
+            'department': 'CSE',
+            'designation': 'Assistant Prof',
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    teacher_id = create_res.json()['id']
+
+    # 2. Cross-department upload is blocked
+    png_bytes = b'\x89PNG\r\n\x1a\nfake-png-content'
+    blocked_res = client.post(
+        f'/api/admin/teachers/{teacher_id}/photo',
+        headers={'Authorization': f'Bearer {eee_token}'},
+        files={'photo': ('mahmud.png', png_bytes, 'image/png')},
+    )
+    assert blocked_res.status_code == 403
+
+    # 3. Department system admin uploads photo
+    upload_res = client.post(
+        f'/api/admin/teachers/{teacher_id}/photo',
+        headers={'Authorization': f'Bearer {cse_token}'},
+        files={'photo': ('mahmud.png', png_bytes, 'image/png')},
+    )
+    assert upload_res.status_code == 200, upload_res.text
+    picture_url = upload_res.json()['picture']
+    assert picture_url.startswith(f'/api/teachers/{teacher_id}/photo?v=')
+
+    # 4. Updating teacher details without re-uploading keeps picture intact
+    patch_res = client.patch(
+        f'/api/admin/teachers/{teacher_id}',
+        headers={'Authorization': f'Bearer {cse_token}'},
+        json={
+            'name': 'Dr. Al-Mahmud',
+            'email': 'mahmud@kuet.ac.bd',
+            'department': 'CSE',
+            'designation': 'Associate Prof',
+        },
+    )
+    assert patch_res.status_code == 200, patch_res.text
+    assert patch_res.json()['picture'] == picture_url
+
+    # 5. List teachers includes picture URL and photo endpoint serves bytes
+    list_res = client.get('/api/admin/teachers', headers={'Authorization': f'Bearer {cse_token}'})
+    assert list_res.status_code == 200
+    listed = next(item for item in list_res.json() if item['id'] == teacher_id)
+    assert listed['picture'] == picture_url
+
+    img_res = client.get(picture_url)
+    assert img_res.status_code == 200
+    assert img_res.headers['content-type'] == 'image/png'
+    assert img_res.content == png_bytes
+
+    # 6. Deleting teachers cleans up stored photo file
+    with SessionLocal() as db:
+        prof = db.scalar(select(TeacherProfile).where(TeacherProfile.user_id == teacher_id))
+        assert prof is not None
+    del_res = client.delete('/api/admin/teachers/all', headers={'Authorization': f'Bearer {cse_token}'})
+    assert del_res.status_code == 200
+    assert not list((tmp_path / 'teacher_photos').glob(f'teacher_{teacher_id}.*'))
+

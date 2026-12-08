@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import {
   BookOpen,
   CalendarRange,
@@ -119,6 +119,8 @@ function UnassignDropdown({ course, onUnassign, onClose, className = '' }) {
 
 export default function AdminCourses() {
   const { user } = useAuth()
+  const location = useLocation()
+  const unassignSectionRef = useRef(null)
   const scopedDept = getScopedDept(user)
   const [openUnassignMenu, setOpenUnassignMenu] = useState(null)
   const [meta, setMeta] = useState({ departments: [], semesters: [] })
@@ -183,6 +185,14 @@ export default function AdminCourses() {
       return () => clearTimeout(timer)
     }
   }, [notice])
+
+  useEffect(() => {
+    if (loading || location.hash !== '#unassign-teachers') return
+    const rafId = requestAnimationFrame(() => {
+      unassignSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+    return () => cancelAnimationFrame(rafId)
+  }, [loading, location.hash])
 
 
   const handleSubmit = async (event) => {
@@ -455,7 +465,7 @@ export default function AdminCourses() {
 
       {/* Course Directory / Course List */}
 
-      <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs">
+      <section id="unassign-teachers" ref={unassignSectionRef} className="scroll-mt-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-1 items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-stone-600">
             <Search size={16} />

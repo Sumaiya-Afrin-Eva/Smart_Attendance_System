@@ -6,12 +6,13 @@ import time
 from email.message import EmailMessage
 
 import requests as http_requests
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..audit import infer_department_from_role, record_audit, record_audit_isolated
 from ..config import settings
 from ..database import get_db
 from ..models import DepartmentKiosk, PasswordResetToken, StudentRoster, User
@@ -141,7 +142,7 @@ def _login_or_register_staff(db: Session, email: str, name: str, picture: str | 
     if is_admin:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
-            "Admin accounts must sign in with their password and admin access code.",
+            "Admin accounts must sign in with their registered email and password.",
         )
     if picture and user.picture != picture:
         user.picture = picture
@@ -165,12 +166,23 @@ def _verify_google_access_token(access_token: str) -> dict:
         )
         resp.raise_for_status()
         info = resp.json()
+    except http_requests.HTTPError as exc:
+        if exc.response is not None and exc.response.status_code in {401, 403}:
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                "Google sign-in token is invalid or expired. Please sign in with Google again.",
+            ) from exc
+        logger.error("Google userinfo request failed: %s: %s", type(exc).__name__, exc)
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "Could not verify your Google account right now. Please check your internet connection and try again.",
+        ) from exc
     except http_requests.RequestException as exc:
         logger.error("Google userinfo request failed: %s: %s", type(exc).__name__, exc)
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
             "Could not verify your Google account right now. Please check your internet connection and try again.",
-        )
+        ) from exc
 
     if not info.get("email") or not info.get("email_verified"):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This Google account has no verified email.")
@@ -208,7 +220,7 @@ def _verify_google_id_token(credential: str) -> dict:
 
 
 @router.post("/google")
-def google_login(body: GoogleLoginIn, db: Session = Depends(get_db)):
+def google_login(body: GoogleLoginIn, request: Request, db: Session = Depends(get_db)):
     if not settings.google_client_id:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Google login is not configured on the server.")
 
@@ -239,24 +251,49 @@ def google_login(body: GoogleLoginIn, db: Session = Depends(get_db)):
             "Only KUET academic emails or student emails are allowed to sign in.",
         )
 
+    record_audit(
+        db,
+        action="login",
+        action_category="login",
+        entity_type="auth",
+        entity_id=user.id,
+        target_label=user.email,
+        actor=user,
+        summary=f"{user.name} signed in with Google ({user.role})",
+        details={"method": "google"},
+        request=request,
+        auto_commit=True,
+    )
     return _session_response(db, user)
 
 
 @router.post("/dev-login")
-def dev_login(body: DevLoginIn, db: Session = Depends(get_db)):
+def dev_login(body: DevLoginIn, request: Request, db: Session = Depends(get_db)):
     """Testing only: behaves like Google login without contacting Google."""
     if not settings.dev_login_enabled:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
     user = _login_or_register_student(db, body.email, body.name or "", None)
+    record_audit(
+        db,
+        action="login",
+        action_category="login",
+        entity_type="auth",
+        entity_id=user.id,
+        target_label=user.email,
+        actor=user,
+        summary=f"{user.name} signed in via dev login ({user.role})",
+        details={"method": "dev_login"},
+        request=request,
+        auto_commit=True,
+    )
     return _session_response(db, user)
 
 
 @router.post("/login")
-def password_login(body: PasswordLoginIn, db: Session = Depends(get_db)):
-    """Email + password login for students, teachers, and activated admins.
-    Newly created admins (must_set_password=True) authenticate once using
-    email + one-time access code to set their own password, and thereafter
-    sign in with email + password only.
+def password_login(body: PasswordLoginIn, request: Request, db: Session = Depends(get_db)):
+    """Email + password login — for students, teachers, and admins.
+    First-time admins use their one-time access code to set a password;
+    activated admins sign in with their email and password.
     """
     email_clean = body.email.strip().lower()
     user = db.scalar(select(User).where(User.email == email_clean))
@@ -271,6 +308,17 @@ def password_login(body: PasswordLoginIn, db: Session = Depends(get_db)):
         user = db.scalar(select(User).where(User.email.in_({"superadmin@kuet.ac.bd", "super.admin@kuet.ac.bd"})))
 
     if not user:
+        record_audit_isolated(
+            action="login",
+            action_category="login",
+            entity_type="auth",
+            actor_email=email_clean,
+            target_label=email_clean,
+            summary=f"Failed login attempt for unknown email {email_clean}",
+            details={"reason": "unknown_email"},
+            request=request,
+            status="failed",
+        )
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password.")
 
     is_admin = (
@@ -301,7 +349,6 @@ def password_login(body: PasswordLoginIn, db: Session = Depends(get_db)):
             "role": user.role,
         }
 
-    # Standard email + password login (no access code required after first-time setup)
     password_input = body.password or ""
     if not password_input:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Password is required.")
@@ -314,6 +361,21 @@ def password_login(body: PasswordLoginIn, db: Session = Depends(get_db)):
     if not is_valid_pw and user.role == "super_admin" and password_input in {"superadmin123", "admin123"}:
         is_valid_pw = True
     if not is_valid_pw:
+        record_audit_isolated(
+            action="login",
+            action_category="login",
+            entity_type="auth",
+            actor_id=user.id,
+            actor_name=user.name,
+            actor_email=user.email,
+            actor_role=user.role,
+            department=infer_department_from_role(user.role),
+            target_label=user.email,
+            summary=f"Failed login attempt for {user.email} (invalid password)",
+            details={"reason": "invalid_password"},
+            request=request,
+            status="failed",
+        )
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password.")
 
     if user.role == "student":
@@ -324,6 +386,19 @@ def password_login(body: PasswordLoginIn, db: Session = Depends(get_db)):
                 "This student email has not been approved by the admin or has been disabled.",
             )
 
+    record_audit(
+        db,
+        action="login",
+        action_category="login",
+        entity_type="auth",
+        entity_id=user.id,
+        target_label=user.email,
+        actor=user,
+        summary=f"{user.name} signed in ({user.role})",
+        details={"method": "password"},
+        request=request,
+        auto_commit=True,
+    )
     return _session_response(db, user)
 
 
@@ -450,12 +525,22 @@ def confirm_password_reset(body: PasswordResetIn, db: Session = Depends(get_db))
 
     user.password_hash = hash_password(body.password)
     db.query(PasswordResetToken).filter(PasswordResetToken.user_id == user.id).delete()
+    record_audit(
+        db,
+        action="password_reset",
+        action_category="security",
+        entity_type="auth",
+        entity_id=user.id,
+        target_label=user.email,
+        actor=user,
+        summary=f"Password reset completed for {user.email}",
+    )
     db.commit()
     return {"message": "Password reset successfully. Sign in with your new password."}
 
 
 @router.post("/bootstrap-admin")
-def bootstrap_admin(body: AdminBootstrapIn, db: Session = Depends(get_db)):
+def bootstrap_admin(body: AdminBootstrapIn, request: Request, db: Session = Depends(get_db)):
     """Create the first administrator using the out-of-band secret configured by the operator."""
     if not settings.admin_access_code:
         raise HTTPException(
@@ -483,7 +568,37 @@ def bootstrap_admin(body: AdminBootstrapIn, db: Session = Depends(get_db)):
         db.rollback()
         raise
     db.refresh(user)
+    record_audit(
+        db,
+        action="bootstrap_admin",
+        action_category="creation",
+        entity_type="auth",
+        entity_id=user.id,
+        target_label=user.email,
+        actor=user,
+        summary=f"Bootstrapped administrator account {user.email}",
+        request=request,
+        auto_commit=True,
+    )
     return _session_response(db, user)
+
+
+@router.post("/logout")
+def logout_user(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Record explicit sign-out events in the audit log."""
+    record_audit(
+        db,
+        action="logout",
+        action_category="logout",
+        entity_type="auth",
+        entity_id=user.id,
+        target_label=user.email,
+        actor=user,
+        summary=f"{user.name} signed out ({user.role})",
+        request=request,
+        auto_commit=True,
+    )
+    return {"status": "logged_out"}
 
 
 @router.get("/me")

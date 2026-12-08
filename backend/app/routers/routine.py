@@ -10,6 +10,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.orm import Session
 
+from ..audit import build_field_changes, record_audit, summarize_changes
 from ..config import settings, BASE_DIR
 from ..database import get_db
 from ..models import (
@@ -263,6 +264,26 @@ def create_routine_slot(
         session=(body.session or "2025-2026").strip(),
     )
     db.add(routine)
+    db.flush()
+    t_user_created = _find_teacher_user(teacher, db) if teacher else None
+    record_audit(
+        db,
+        action="create",
+        action_category="creation",
+        entity_type="routine",
+        entity_id=routine.id,
+        target_label=f"{c_code} · {day} {start_t}-{end_t}",
+        actor=current_user,
+        department=dept,
+        course_code=c_code,
+        course_title=c_title or None,
+        session=routine.session,
+        term=sem,
+        teacher_id=t_user_created.id if t_user_created else None,
+        teacher_name=teacher or None,
+        summary=f"Added routine slot for {c_code} ({day} {start_t}-{end_t}, Sec {sec or 'A'})",
+        details={"room": routine.room, "section": routine.section, "course_type": routine.course_type},
+    )
     db.commit()
     db.refresh(routine)
 
@@ -307,6 +328,20 @@ def update_routine_slot(
     if scoped_dept and slot.department != scoped_dept:
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"You can only manage routines for the {scoped_dept} department.")
 
+    before_slot = {
+        "department": slot.department,
+        "semester": slot.semester,
+        "section": slot.section,
+        "day": slot.day,
+        "start_time": slot.start_time,
+        "end_time": slot.end_time,
+        "course_code": slot.course_code,
+        "course_title": slot.course_title,
+        "course_type": slot.course_type,
+        "teacher_name": slot.teacher_name,
+        "room": slot.room,
+        "session": slot.session,
+    }
     if "department" in body:
         new_dept = (body["department"] or "").strip().upper()
         if scoped_dept and new_dept != scoped_dept:
@@ -335,6 +370,40 @@ def update_routine_slot(
     if "session" in body:
         slot.session = (body.get("session") or "2025-2026").strip()
 
+    after_slot = {
+        "department": slot.department,
+        "semester": slot.semester,
+        "section": slot.section,
+        "day": slot.day,
+        "start_time": slot.start_time,
+        "end_time": slot.end_time,
+        "course_code": slot.course_code,
+        "course_title": slot.course_title,
+        "course_type": slot.course_type,
+        "teacher_name": slot.teacher_name,
+        "room": slot.room,
+        "session": slot.session,
+    }
+    slot_diff = build_field_changes(before_slot, after_slot)
+    t_user_upd = _find_teacher_user(slot.teacher_name, db) if slot.teacher_name else None
+    record_audit(
+        db,
+        action="update",
+        action_category="update",
+        entity_type="routine",
+        entity_id=slot.id,
+        target_label=f"{slot.course_code} · {slot.day} {slot.start_time}-{slot.end_time}",
+        actor=current_user,
+        department=slot.department,
+        course_code=slot.course_code,
+        course_title=slot.course_title,
+        session=slot.session,
+        term=slot.semester,
+        teacher_id=t_user_upd.id if t_user_upd else None,
+        teacher_name=slot.teacher_name,
+        summary=summarize_changes(slot_diff, f"Updated routine slot #{slot.id} ({slot.course_code} {slot.day})"),
+        details=slot_diff,
+    )
     db.commit()
     db.refresh(slot)
     return _routine_out(slot)
@@ -368,6 +437,17 @@ def clear_routine_slots(
             )
         )
         db.execute(delete(ClassRoutine).where(ClassRoutine.id.in_(routine_ids)))
+    record_audit(
+        db,
+        action="delete",
+        action_category="deletion",
+        entity_type="routine",
+        actor=current_user,
+        department=scoped_dept or (department if department and department != "All" else None),
+        term=semester if semester and semester != "All" else None,
+        summary=f"Cleared {len(routine_ids)} routine slots",
+        details={"cleared_count": len(routine_ids), "section": section},
+    )
     db.commit()
     return {"detail": "Selected routine slots cleared."}
 
@@ -385,6 +465,24 @@ def delete_routine_slot(
     scoped_dept = _dept_for_role(current_user)
     if scoped_dept and slot.department != scoped_dept:
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"You can only manage routines for the {scoped_dept} department.")
+    t_user_del = _find_teacher_user(slot.teacher_name, db) if slot.teacher_name else None
+    record_audit(
+        db,
+        action="delete",
+        action_category="deletion",
+        entity_type="routine",
+        entity_id=slot.id,
+        target_label=f"{slot.course_code} · {slot.day} {slot.start_time}-{slot.end_time}",
+        actor=current_user,
+        department=slot.department,
+        course_code=slot.course_code,
+        course_title=slot.course_title,
+        session=slot.session,
+        term=slot.semester,
+        teacher_id=t_user_del.id if t_user_del else None,
+        teacher_name=slot.teacher_name,
+        summary=f"Deleted routine slot {slot.course_code} ({slot.day} {slot.start_time})",
+    )
     db.execute(
         delete(ClassScheduleChangeRequest).where(
             ClassScheduleChangeRequest.routine_id == routine_id
@@ -1323,6 +1421,18 @@ async def bulk_upload_routine(
             db.add(routine)
             added += 1
 
+    record_audit(
+        db,
+        action="bulk_upload",
+        action_category="creation",
+        entity_type="routine",
+        target_label=file.filename or "routine_upload",
+        actor=current_user,
+        department=target_dept,
+        term=default_semester,
+        summary=f"Bulk uploaded {target_dept} routine ({added} added, {updated} updated, {skipped} skipped)",
+        details={"added": added, "updated": updated, "skipped": skipped, "is_matrix": is_matrix},
+    )
     db.commit()
     _auto_enroll_students_for_routine(db, target_dept)
     return {
@@ -1723,6 +1833,29 @@ def create_schedule_change_request(
         requested_end_time=body.requested_end_time,
     )
     db.add(request)
+    db.flush()
+    record_audit(
+        db,
+        action="create",
+        action_category="creation",
+        entity_type="schedule_request",
+        entity_id=request.id,
+        target_label=f"{routine.course_code} · {body.target_date.isoformat()}",
+        actor=teacher,
+        department=routine.department,
+        course_code=routine.course_code,
+        course_title=routine.course_title,
+        session=routine.session,
+        term=routine.semester,
+        teacher_id=teacher.id,
+        teacher_name=teacher.name,
+        summary=f"Teacher {teacher.name} requested schedule change for {routine.course_code} on {body.target_date.isoformat()}",
+        details={
+            "old_time": f"{routine.start_time}-{routine.end_time}",
+            "requested_time": f"{body.requested_start_time}-{body.requested_end_time}",
+            "target_date": body.target_date.isoformat(),
+        },
+    )
     db.commit()
     db.refresh(request)
     return _schedule_change_out(request, routine, teacher)
@@ -1889,9 +2022,44 @@ def decide_schedule_change_request(
                 sess.end_at = max(new_end, new_start)
                 sess.teacher_id = request.teacher_id
 
+    teacher = db.get(User, request.teacher_id)
+    req_before = {
+        "status": "pending",
+        "start_time": routine.start_time,
+        "end_time": routine.end_time,
+    }
+    req_after = {
+        "status": body.status,
+        "start_time": request.requested_start_time if body.status == "approved" else routine.start_time,
+        "end_time": request.requested_end_time if body.status == "approved" else routine.end_time,
+    }
+    record_audit(
+        db,
+        action="approve" if body.status == "approved" else "reject",
+        action_category="approval",
+        entity_type="schedule_request",
+        entity_id=request.id,
+        target_label=f"{routine.course_code} · {request.target_date.isoformat()}",
+        actor=admin,
+        department=routine.department,
+        course_code=routine.course_code,
+        course_title=routine.course_title,
+        session=routine.session,
+        term=routine.semester,
+        teacher_id=teacher.id if teacher else request.teacher_id,
+        teacher_name=teacher.name if teacher else routine.teacher_name,
+        summary=f"{body.status.capitalize()} schedule change for {routine.course_code} on {request.target_date.isoformat()}",
+        details=build_field_changes(
+            req_before,
+            req_after,
+            extra={
+                "target_date": request.target_date.isoformat(),
+                "requested_time": f"{request.requested_start_time}-{request.requested_end_time}",
+            },
+        ),
+    )
     db.commit()
     db.refresh(request)
-    teacher = db.get(User, request.teacher_id)
     return _schedule_change_out(request, routine, teacher)
 
 

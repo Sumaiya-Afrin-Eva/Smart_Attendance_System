@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from ..audit import record_audit
 from ..database import get_db
 from ..schedule_utils import approved_schedule_changes, effective_routine_times
 from ..models import (
@@ -704,6 +705,29 @@ def scan_kiosk_qr(body: KioskQrScanRequest, db: Session = Depends(get_db)):
             method="qr",
         )
         db.add(record)
+        teacher_u = db.get(User, resolved_teacher_id or course.teacher_id) if (resolved_teacher_id or course.teacher_id) else None
+        record_audit(
+            db,
+            action="mark_attendance",
+            action_category="attendance",
+            entity_type="attendance",
+            entity_id=class_session.id,
+            target_label=f"{profile.roll} · {course.code}",
+            actor_name="Kiosk QR Scanner",
+            actor_role="kiosk",
+            department=profile.department or course.department,
+            course_code=course.code,
+            course_title=course.title,
+            session=profile.session or course.session,
+            term=profile.current_semester or course.semester,
+            teacher_id=teacher_u.id if teacher_u else None,
+            teacher_name=teacher_u.name if teacher_u else None,
+            student_id=student.id,
+            student_roll=profile.roll,
+            student_name=profile.full_name,
+            summary=f"Recorded {record.status} QR attendance for {profile.roll} in {course.code}",
+            details={"method": "qr", "attendance_status": record.status, "session_id": class_session.id},
+        )
 
     try:
         db.commit()
@@ -1268,6 +1292,35 @@ async def scan_kiosk(
                 )
                 db.add(record)
                 try:
+                    t_user = db.get(User, resolved_teacher_id) if resolved_teacher_id else None
+                    record_audit(
+                        db,
+                        action="mark_attendance",
+                        action_category="attendance",
+                        entity_type="attendance",
+                        entity_id=class_session.id,
+                        target_label=f"{profile.roll} · {current_course.code if current_course else 'Class'}",
+                        actor_name=f"Kiosk ({kiosk_id or 'main'})",
+                        actor_role="kiosk",
+                        department=profile.department or (current_course.department if current_course else kiosk_department),
+                        course_code=current_course.code if current_course else None,
+                        course_title=current_course.title if current_course else None,
+                        session=profile.session or (current_course.session if current_course else None),
+                        term=profile.current_semester or (current_course.semester if current_course else None),
+                        teacher_id=t_user.id if t_user else None,
+                        teacher_name=t_user.name if t_user else None,
+                        student_id=matched_user.id,
+                        student_roll=profile.roll,
+                        student_name=profile.full_name,
+                        summary=f"Recorded {record.status} face attendance for {profile.roll}" + (f" in {current_course.code}" if current_course else ""),
+                        details={
+                            "method": "face",
+                            "kiosk_id": kiosk_id,
+                            "similarity": round(similarity, 4),
+                            "attendance_status": record.status,
+                            "session_id": class_session.id,
+                        },
+                    )
                     db.commit()
                     db.refresh(record)
                     any_new_marked = True

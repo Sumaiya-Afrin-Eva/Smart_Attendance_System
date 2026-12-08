@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from ..audit import build_field_changes, record_audit, summarize_changes
 from ..database import get_db
 from ..config import settings
 from ..marks import RULE, attendance_marks, attendance_percent, effective_attendance_status, effective_attended_count
@@ -212,6 +213,19 @@ def save_profile(body: ProfileIn, user: User = Depends(student_only), db: Sessio
             "This year-term is not offered for your approved department.",
         )
 
+    is_new_profile = user.profile is None
+    before_profile = (
+        {
+            "roll": user.profile.roll,
+            "full_name": user.profile.full_name,
+            "department": user.profile.department,
+            "session": user.profile.session,
+            "current_semester": user.profile.current_semester,
+            "phone": user.profile.phone,
+        }
+        if user.profile
+        else {}
+    )
     profile = user.profile or StudentProfile(user_id=user.id)
     profile.roster_id = roster.id
     profile.full_name = roster.full_name
@@ -241,6 +255,42 @@ def save_profile(body: ProfileIn, user: User = Depends(student_only), db: Sessio
         if not existing_enrollment:
             db.add(Enrollment(student_id=user.id, course_id=course.id, semester=course.semester))
     try:
+        db.flush()
+        after_profile = {
+            "roll": profile.roll,
+            "full_name": profile.full_name,
+            "department": profile.department,
+            "session": profile.session,
+            "current_semester": profile.current_semester,
+            "phone": profile.phone,
+        }
+        profile_diff = (
+            build_field_changes(
+                before_profile,
+                after_profile,
+                extra={"semester": profile.current_semester, "auto_enrolled": len(assigned_courses)},
+            )
+            if not is_new_profile
+            else {"semester": profile.current_semester, "auto_enrolled": len(assigned_courses)}
+        )
+        base_summary = f"Student {roster.roll} ({roster.full_name}) {'registered' if is_new_profile else 'updated'} profile for {profile.current_semester}"
+        record_audit(
+            db,
+            action="create" if is_new_profile else "update",
+            action_category="creation" if is_new_profile else "update",
+            entity_type="student",
+            entity_id=roster.id,
+            target_label=f"{roster.roll} · {roster.full_name}",
+            actor=user,
+            department=roster.department,
+            session=roster.session,
+            term=profile.current_semester,
+            student_id=user.id,
+            student_roll=roster.roll,
+            student_name=roster.full_name,
+            summary=summarize_changes(profile_diff, base_summary) if not is_new_profile else base_summary,
+            details=profile_diff,
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -357,6 +407,23 @@ async def upload_face_samples(
                 enrollment_version=FACE_ENROLLMENT_VERSION,
             )
         )
+    record_audit(
+        db,
+        action="face_enroll",
+        action_category="update",
+        entity_type="student",
+        entity_id=roster.id,
+        target_label=f"{roster.roll} · {roster.full_name}",
+        actor=user,
+        department=roster.department,
+        session=roster.session,
+        term=user.profile.current_semester,
+        student_id=user.id,
+        student_roll=roster.roll,
+        student_name=roster.full_name,
+        summary=f"Completed 5-pose biometric face enrollment for {roster.roll} ({user.profile.current_semester})",
+        details={"sample_count": len(paths), "semester": user.profile.current_semester},
+    )
     db.commit()
     return {"status": "submitted", "count": len(paths), "photo_paths": paths}
 
