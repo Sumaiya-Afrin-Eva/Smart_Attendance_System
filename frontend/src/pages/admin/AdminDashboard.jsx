@@ -408,6 +408,8 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
           path: sysPath,
           icon: Shield,
           adminName: k.system_admin?.name || `${code} System Administrator`,
+          adminDept: k.system_admin?.department || code,
+          adminDesignation: k.system_admin?.designation || '',
           adminEmail: k.system_admin_email || k.system_admin?.email || '',
           mustSetPassword: Boolean(k.system_admin?.must_set_password),
           accessCode: k.system_admin?.access_code || null,
@@ -423,6 +425,8 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
           path: stuPath,
           icon: GraduationCap,
           adminName: k.student_admin?.name || `${code} Student Administrator`,
+          adminDept: k.student_admin?.department || code,
+          adminDesignation: k.student_admin?.designation || '',
           adminEmail: k.student_admin_email || k.student_admin?.email || '',
           mustSetPassword: Boolean(k.student_admin?.must_set_password),
           accessCode: k.student_admin?.access_code || null,
@@ -453,6 +457,8 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
       adminType: item.scopeType,
       label: item.label,
       name: item.adminName || item.label,
+      department: item.adminDept || item.dept,
+      designation: item.adminDesignation || '',
       email: item.adminEmail || '',
       originalEmail: item.adminEmail || '',
       accessCode: '',
@@ -469,6 +475,8 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
       const { data } = await api.put(`/admin/kiosks/${editingAdmin.dept}/admin`, {
         admin_type: editingAdmin.adminType,
         name: editingAdmin.name.trim(),
+        department: editingAdmin.department.trim() || editingAdmin.dept,
+        designation: editingAdmin.designation.trim() || undefined,
         email: editingAdmin.email.trim(),
         access_code: editingAdmin.accessCode.trim() || undefined,
         reset_access_code: editingAdmin.resetAccessCode,
@@ -554,16 +562,12 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
         <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs space-y-4">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-400">Role-Based Workspaces</p>
               <div className="mt-1.5 flex items-center gap-2.5">
-                <h3 className="font-display text-2xl font-bold text-stone-900">Department Workspaces</h3>
+                <h3 className="font-display text-2xl font-bold text-stone-900">Department dashboards</h3>
                 <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-semibold text-stone-600 ring-1 ring-stone-200">
                   {filteredSuperLinks.length} / {superLinks.length}
                 </span>
               </div>
-              <p className="mt-1 text-xs text-stone-500">
-                Enter any department workspace as Super Admin (actions are logged under Super Admin), or edit an administrator from its row.
-              </p>
             </div>
             {dashboardHasActiveFilter && (
               <button
@@ -733,7 +737,7 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
                             </span>
                           </div>
                           <p className="mt-0.5 truncate text-xs text-stone-500">
-                            {email ? `${email} · ` : ''}Open as Super Admin
+                            {email ? `${email} · ` : ''}Open dashboard &amp; switch view
                           </p>
                         </div>
                       </div>
@@ -800,19 +804,70 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
               </button>
             </div>
 
-            <form onSubmit={handleSaveAdminEdit} className="mt-4 space-y-4 text-xs">
+            <form onSubmit={handleSaveAdminEdit} className="mt-4 space-y-3.5 text-xs">
               <div>
                 <label className="mb-1 block font-semibold text-stone-700">
-                  Administrator Name <span className="text-rose-500">*</span>
+                  Administrator Name (Select Teacher) <span className="text-rose-500">*</span>
                 </label>
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  value={editingAdmin.name}
-                  onChange={(e) => setEditingAdmin({ ...editingAdmin, name: e.target.value })}
+                <select
+                  value={dbTeachers.some((t) => t.name === editingAdmin.name) ? editingAdmin.name : '__custom__'}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    if (val === '__custom__') {
+                      setEditingAdmin({ ...editingAdmin, name: '' })
+                    } else {
+                      const found = dbTeachers.find((t) => t.name === val)
+                      setEditingAdmin({
+                        ...editingAdmin,
+                        name: found?.name || val,
+                        department: found?.department || editingAdmin.department || editingAdmin.dept,
+                        designation: found?.designation || editingAdmin.designation,
+                      })
+                    }
+                  }}
                   className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
-                />
+                >
+                  <option value="__custom__">-- Custom / Type Name --</option>
+                  {dbTeachers.map((t) => (
+                    <option key={`edit-t-${t.id}`} value={t.name}>
+                      {t.name}{t.department ? ` (${t.department}${t.designation ? ` · ${t.designation}` : ''})` : ''}
+                    </option>
+                  ))}
+                </select>
+                {!dbTeachers.some((t) => t.name === editingAdmin.name) && (
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    placeholder="Or type custom admin name..."
+                    value={editingAdmin.name}
+                    onChange={(e) => setEditingAdmin({ ...editingAdmin, name: e.target.value })}
+                    className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
+                  />
+                )}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-semibold text-stone-700">Department</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. CSE"
+                    value={editingAdmin.department}
+                    onChange={(e) => setEditingAdmin({ ...editingAdmin, department: e.target.value })}
+                    className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-stone-700">Designation</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Professor, Lecturer"
+                    value={editingAdmin.designation}
+                    onChange={(e) => setEditingAdmin({ ...editingAdmin, designation: e.target.value })}
+                    className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
+                  />
+                </div>
               </div>
 
               <div>

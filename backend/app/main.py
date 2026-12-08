@@ -51,6 +51,10 @@ def ensure_database_schema() -> None:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN access_code_hash VARCHAR(200)")
         if "must_set_password" not in col_names:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN must_set_password BOOLEAN NOT NULL DEFAULT 0")
+        if "admin_department" not in col_names:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN admin_department VARCHAR(60)")
+        if "admin_designation" not in col_names:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN admin_designation VARCHAR(80)")
         if "created_by_id" not in col_names:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN created_by_id INTEGER REFERENCES users(id)")
 
