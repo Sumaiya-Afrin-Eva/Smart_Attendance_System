@@ -1,6 +1,7 @@
 import json
 import shutil
 import re
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from fastapi.responses import Response
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
+from ..audit import build_field_changes, infer_department_from_role, record_audit, summarize_changes
 from ..config import settings
 from ..database import get_db
 from ..marks import RULE, effective_attendance_status, effective_attended_count
@@ -582,6 +584,25 @@ def create_teacher_session(body: ClassSessionCreateIn, db: Session = Depends(get
         status="scheduled"
     )
     db.add(session)
+    db.flush()
+    record_audit(
+        db,
+        action="create",
+        action_category="creation",
+        entity_type="class_session",
+        entity_id=session.id,
+        target_label=f"{course.code} ({body.start_at.strftime('%Y-%m-%d %H:%M')})",
+        actor=user,
+        department=course.department,
+        course_code=course.code,
+        course_title=course.title,
+        session=course.session,
+        term=course.semester,
+        teacher_id=user.id,
+        teacher_name=user.name,
+        summary=f"Created class session for {course.code} in {body.room or 'TBA'}",
+        details={"room": body.room, "start_at": body.start_at.isoformat(), "end_at": body.end_at.isoformat()},
+    )
     db.commit()
     db.refresh(session)
 
@@ -643,6 +664,24 @@ def delete_teacher_session(session_id: int, db: Session = Depends(get_db), user:
     if not course or course.id not in {c.id for c in assigned}:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Not assigned to this course.")
 
+    record_audit(
+        db,
+        action="delete",
+        action_category="deletion",
+        entity_type="class_session",
+        entity_id=session.id,
+        target_label=f"{course.code} ({session.start_at.isoformat() if session.start_at else ''})",
+        actor=user,
+        department=course.department,
+        course_code=course.code,
+        course_title=course.title,
+        session=course.session,
+        term=course.semester,
+        teacher_id=user.id,
+        teacher_name=user.name,
+        summary=f"Deleted class session #{session.id} for {course.code}",
+        details={"room": session.room, "status": session.status},
+    )
     db.delete(session)
     db.commit()
     return {"detail": "Session deleted"}
@@ -1073,6 +1112,23 @@ def create_course(body: CourseCreateIn, db: Session = Depends(get_db), current_u
         assigned_by_label=format_admin_attribution(current_user),
     )
     db.add(course)
+    db.flush()
+    record_audit(
+        db,
+        action="create",
+        action_category="creation",
+        entity_type="course",
+        entity_id=course.id,
+        target_label=f"{course.code} · {course.title}",
+        actor=current_user,
+        department=course.department,
+        course_code=course.code,
+        course_title=course.title,
+        session=course.session,
+        term=course.semester,
+        summary=f"Created course {course.code} ({course.title})",
+        details={"credit": course.credit, "course_type": course.course_type},
+    )
     db.commit()
     db.refresh(course)
     return _admin_course_out(course)
@@ -1106,6 +1162,15 @@ def update_course(
     if duplicate:
         raise HTTPException(status.HTTP_409_CONFLICT, "This course offering already exists.")
 
+    before_course = {
+        "code": course.code,
+        "title": course.title,
+        "department": course.department,
+        "semester": course.semester,
+        "course_type": course.course_type,
+        "credit": course.credit,
+        "session": course.session,
+    }
     course.code = body.code
     course.title = body.title
     course.department = body.department
@@ -1113,6 +1178,32 @@ def update_course(
     course.course_type = body.course_type
     course.credit = body.credit
     course.session = body.session
+    after_course = {
+        "code": course.code,
+        "title": course.title,
+        "department": course.department,
+        "semester": course.semester,
+        "course_type": course.course_type,
+        "credit": course.credit,
+        "session": course.session,
+    }
+    diff = build_field_changes(before_course, after_course)
+    record_audit(
+        db,
+        action="update",
+        action_category="update",
+        entity_type="course",
+        entity_id=course.id,
+        target_label=f"{course.code} · {course.title}",
+        actor=current_user,
+        department=course.department,
+        course_code=course.code,
+        course_title=course.title,
+        session=course.session,
+        term=course.semester,
+        summary=summarize_changes(diff, f"Updated course {course.code} ({course.title})"),
+        details=diff,
+    )
     db.commit()
     db.refresh(course)
     return _admin_course_out(course)
@@ -1263,6 +1354,22 @@ def update_course_students(
         if not enrollment:
             db.add(Enrollment(student_id=student_id, course_id=course.id, semester=course.semester))
 
+    record_audit(
+        db,
+        action="assign",
+        action_category="assignment",
+        entity_type="enrollment",
+        entity_id=course.id,
+        target_label=f"{course.code} ({len(requested_rolls)} students)",
+        actor=current_user,
+        department=course.department,
+        course_code=course.code,
+        course_title=course.title,
+        session=course.session,
+        term=course.semester,
+        summary=f"Assigned {len(requested_rolls)} student rolls to {course.code} ({course.semester})",
+        details={"added": added, "rolls": sorted(requested_rolls)[:30]},
+    )
     db.commit()
     return {
         "saved": len(requested_rolls),
@@ -1437,6 +1544,19 @@ async def bulk_assign_courses(
             "added": added,
         })
 
+    record_audit(
+        db,
+        action="bulk_upload",
+        action_category="assignment",
+        entity_type="enrollment",
+        target_label=file.filename or "course_assignments",
+        actor=current_user,
+        department=infer_department_from_role(current_user.role),
+        session=selected_session,
+        term=selected_semester,
+        summary=f"Bulk assigned students to courses from {file.filename or 'spreadsheet'} ({total_added} added)",
+        details={"added": total_added, "rows": len(rows)},
+    )
     db.commit()
     return {"detail": "Course assignments completed.", "added": total_added, "results": results}
 
@@ -1450,16 +1570,43 @@ def archive_all_courses(db: Session = Depends(get_db), current_user: User = Depe
     courses = db.scalars(query).all()
     for course in courses:
         course.is_active = False
+    record_audit(
+        db,
+        action="archive",
+        action_category="deletion",
+        entity_type="course",
+        actor=current_user,
+        department=scoped_dept,
+        summary=f"Archived {len(courses)} active courses" + (f" in {scoped_dept}" if scoped_dept else ""),
+        details={"archived": len(courses)},
+    )
     db.commit()
     return {"archived": len(courses), "history_preserved": True}
 
 
 @router.patch("/admin/courses/{course_id}/restore")
-def restore_course(course_id: int, db: Session = Depends(get_db), _: User = Depends(admin_only)):
+def restore_course(course_id: int, db: Session = Depends(get_db), current_user: User = Depends(admin_only)):
     course = db.get(Course, course_id)
     if not course:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Course not found.")
+    was_active = course.is_active
     course.is_active = True
+    record_audit(
+        db,
+        action="restore",
+        action_category="update",
+        entity_type="course",
+        entity_id=course.id,
+        target_label=f"{course.code} · {course.title}",
+        actor=current_user,
+        department=course.department,
+        course_code=course.code,
+        course_title=course.title,
+        session=course.session,
+        term=course.semester,
+        summary=f"Restored archived course {course.code}",
+        details=build_field_changes({"is_active": was_active}, {"is_active": True}),
+    )
     db.commit()
     db.refresh(course)
     return _admin_course_out(course)
@@ -1470,15 +1617,32 @@ def update_course_status(
     course_id: int,
     body: CourseStatusUpdateIn,
     db: Session = Depends(get_db),
-    _: User = Depends(admin_only),
+    current_user: User = Depends(admin_only),
 ):
     course = db.get(Course, course_id)
     if not course:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Course not found.")
     
+    prev_status = course.status
     course.status = body.status
     log = CourseStatusLog(course_code=course.code, status=body.status)
     db.add(log)
+    record_audit(
+        db,
+        action="update",
+        action_category="update",
+        entity_type="course",
+        entity_id=course.id,
+        target_label=f"{course.code} · {course.title}",
+        actor=current_user,
+        department=course.department,
+        course_code=course.code,
+        course_title=course.title,
+        session=course.session,
+        term=course.semester,
+        summary=f"Updated course {course.code} status from {prev_status} to {body.status}",
+        details=build_field_changes({"status": prev_status}, {"status": body.status}),
+    )
     db.commit()
     db.refresh(course)
     return _admin_course_out(course)
@@ -1676,6 +1840,24 @@ async def bulk_upload_courses(
             "session": body.session,
         })
 
+    if added > 0:
+        depts = sorted({c["department"] for c in imported_courses if c.get("department")})
+        sessions = sorted({c["session"] for c in imported_courses if c.get("session")})
+        terms = sorted({c["semester"] for c in imported_courses if c.get("semester")})
+        record_audit(
+            db,
+            action="bulk_upload",
+            action_category="creation",
+            entity_type="course",
+            target_label=file.filename or "courses_upload",
+            actor=current_user,
+            department=depts[0] if len(depts) == 1 else _dept_for_role(current_user),
+            session=sessions[0] if len(sessions) == 1 else None,
+            term=terms[0] if len(terms) == 1 else None,
+            summary=f"Bulk uploaded {added} courses from {file.filename or 'file'} ({skipped} skipped)",
+            details={"added": added, "skipped": skipped, "codes": [c["code"] for c in imported_courses[:25]]},
+        )
+
     try:
         db.commit()
     except Exception as error:
@@ -1713,6 +1895,27 @@ def assign_course_teacher(
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"You can only manage {scoped_dept} courses.")
 
     attribution = format_admin_attribution(current_user)
+
+    def _teacher_assignment_snapshot() -> str | None:
+        rows = db.execute(
+            select(User.name, CourseTeacher.section)
+            .join(User, User.id == CourseTeacher.teacher_id)
+            .where(CourseTeacher.course_id == course.id)
+            .order_by(User.name.asc())
+        ).all()
+        if rows:
+            return ", ".join(f"{name} ({sec})" if sec else name for name, sec in rows)
+        if course.teacher_id:
+            fallback_t = db.get(User, course.teacher_id)
+            if fallback_t:
+                return fallback_t.name
+        return None
+
+    before_assign = {
+        "teachers": _teacher_assignment_snapshot(),
+        "section": course.section,
+    }
+
     assignments_in = body.get("assignments")
     if assignments_in is not None and isinstance(assignments_in, list):
         db.query(CourseTeacher).filter(CourseTeacher.course_id == course.id).delete()
@@ -1763,6 +1966,34 @@ def assign_course_teacher(
     if body.get("section"):
         course.section = body.get("section")
 
+    db.flush()
+    after_assign = {
+        "teachers": _teacher_assignment_snapshot(),
+        "section": course.section,
+    }
+    assign_diff = build_field_changes(before_assign, after_assign)
+    assigned_user = db.get(User, course.teacher_id) if course.teacher_id else None
+    record_audit(
+        db,
+        action="assign" if course.teacher_id else "unassign",
+        action_category="assignment",
+        entity_type="course",
+        entity_id=course.id,
+        target_label=f"{course.code} · {course.title}",
+        actor=current_user,
+        department=course.department,
+        course_code=course.code,
+        course_title=course.title,
+        session=course.session,
+        term=course.semester,
+        teacher_id=assigned_user.id if assigned_user else None,
+        teacher_name=assigned_user.name if assigned_user else None,
+        summary=summarize_changes(
+            assign_diff,
+            f"Updated teacher assignment for {course.code}" + (f" ({assigned_user.name})" if assigned_user else " (cleared)"),
+        ),
+        details=assign_diff,
+    )
     db.commit()
     db.refresh(course)
     return _admin_course_out(course)
@@ -1800,6 +2031,15 @@ def unassign_course_teacher(
                 if matched:
                     target_teacher_id = matched.id
 
+    before_rows = db.execute(
+        select(User.name, CourseTeacher.section)
+        .join(User, User.id == CourseTeacher.teacher_id)
+        .where(CourseTeacher.course_id == course.id)
+        .order_by(User.name.asc())
+    ).all()
+    before_teachers_str = ", ".join(f"{n} ({s})" if s else n for n, s in before_rows) or None
+
+    unassigned_teacher = db.get(User, target_teacher_id) if target_teacher_id is not None else None
     if target_teacher_id is not None:
         # Unassign specific teacher from this course
         db.query(CourseTeacher).filter(
@@ -1816,6 +2056,33 @@ def unassign_course_teacher(
         course.teacher_id = None
         db.query(CourseTeacher).filter(CourseTeacher.course_id == course.id).delete()
 
+    db.flush()
+    after_rows = db.execute(
+        select(User.name, CourseTeacher.section)
+        .join(User, User.id == CourseTeacher.teacher_id)
+        .where(CourseTeacher.course_id == course.id)
+        .order_by(User.name.asc())
+    ).all()
+    after_teachers_str = ", ".join(f"{n} ({s})" if s else n for n, s in after_rows) or None
+
+    record_audit(
+        db,
+        action="unassign",
+        action_category="assignment",
+        entity_type="course",
+        entity_id=course.id,
+        target_label=f"{course.code} · {course.title}",
+        actor=current_user,
+        department=course.department,
+        course_code=course.code,
+        course_title=course.title,
+        session=course.session,
+        term=course.semester,
+        teacher_id=unassigned_teacher.id if unassigned_teacher else target_teacher_id,
+        teacher_name=unassigned_teacher.name if unassigned_teacher else None,
+        summary=f"Unassigned teacher {unassigned_teacher.name if unassigned_teacher else '(all)'} from {course.code}",
+        details=build_field_changes({"teachers": before_teachers_str}, {"teachers": after_teachers_str}),
+    )
     db.commit()
     db.refresh(course)
     return _admin_course_out(course)
@@ -1842,6 +2109,15 @@ def delete_all_courses(db: Session = Depends(get_db), current_user: User = Depen
         db.query(ClassSession).delete(synchronize_session=False)
         db.query(CourseStatusLog).delete(synchronize_session=False)
         db.query(Course).delete(synchronize_session=False)
+    record_audit(
+        db,
+        action="delete",
+        action_category="deletion",
+        entity_type="course",
+        actor=current_user,
+        department=scoped_dept,
+        summary="Deleted all courses" + (f" in {scoped_dept}" if scoped_dept else " across all departments"),
+    )
     db.commit()
     return {"success": True}
 
@@ -1871,7 +2147,23 @@ def permanently_delete_course(course_id: int, db: Session = Depends(get_db), cur
     db.query(CourseStatusLog).filter(CourseStatusLog.course_code == course.code).delete(
         synchronize_session=False
     )
+    course_snapshot = (course.code, course.title, course.department, course.semester, course.session)
     db.delete(course)
+    record_audit(
+        db,
+        action="delete",
+        action_category="deletion",
+        entity_type="course",
+        entity_id=course_id,
+        target_label=f"{course_snapshot[0]} · {course_snapshot[1]}",
+        actor=current_user,
+        department=course_snapshot[2],
+        course_code=course_snapshot[0],
+        course_title=course_snapshot[1],
+        session=course_snapshot[4],
+        term=course_snapshot[3],
+        summary=f"Permanently deleted course {course_snapshot[0]} ({course_snapshot[1]})",
+    )
     db.commit()
     return {"deleted": True, "course_id": course_id}
 
@@ -1886,6 +2178,21 @@ def delete_course(course_id: int, db: Session = Depends(get_db), current_user: U
     if scoped_dept and course.department != scoped_dept:
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"You can only manage {scoped_dept} courses.")
     course.is_active = False
+    record_audit(
+        db,
+        action="archive",
+        action_category="deletion",
+        entity_type="course",
+        entity_id=course.id,
+        target_label=f"{course.code} · {course.title}",
+        actor=current_user,
+        department=course.department,
+        course_code=course.code,
+        course_title=course.title,
+        session=course.session,
+        term=course.semester,
+        summary=f"Archived course {course.code} ({course.title})",
+    )
     db.commit()
     return {"archived": True, "history_preserved": True}
 
@@ -2128,6 +2435,18 @@ async def bulk_upload_teachers(
             skipped_items.append({"data": data, "reason": "db_error"})
             continue
 
+    if added > 0 or updated > 0:
+        record_audit(
+            db,
+            action="bulk_upload",
+            action_category="creation",
+            entity_type="teacher",
+            target_label=file.filename or "teachers_upload",
+            actor=current_user,
+            department=_dept_for_role(current_user),
+            summary=f"Bulk uploaded teachers from {file.filename or 'file'} ({added} added, {updated} updated, {skipped} skipped)",
+            details={"added": added, "updated": updated, "skipped": skipped},
+        )
     db.commit()
 
     return {
@@ -2151,6 +2470,7 @@ def delete_all_teachers(db: Session = Depends(get_db), current_user: User = Depe
         teachers = db.scalars(select(User).where(User.id.in_(teacher_ids), User.role == "teacher")).all()
     else:
         teachers = db.scalars(select(User).where(User.role == "teacher")).all()
+    deleted_count = len(teachers)
     for teacher in teachers:
         courses = db.scalars(select(Course).where(Course.teacher_id == teacher.id)).all()
         for course in courses:
@@ -2158,9 +2478,47 @@ def delete_all_teachers(db: Session = Depends(get_db), current_user: User = Depe
         prof = db.scalar(select(TeacherProfile).where(TeacherProfile.user_id == teacher.id))
         if prof:
             db.delete(prof)
+        _remove_teacher_photo_files(teacher.id)
         db.delete(teacher)
+    record_audit(
+        db,
+        action="delete",
+        action_category="deletion",
+        entity_type="teacher",
+        actor=current_user,
+        department=scoped_dept,
+        summary=f"Deleted {deleted_count} teacher accounts" + (f" in {scoped_dept}" if scoped_dept else ""),
+        details={"deleted_count": deleted_count},
+    )
     db.commit()
     return {"detail": "All teachers deleted successfully."}
+
+
+def _teacher_photo_dir() -> Path:
+    photo_dir = settings.storage_dir / "teacher_photos"
+    photo_dir.mkdir(parents=True, exist_ok=True)
+    return photo_dir
+
+
+def _remove_teacher_photo_files(teacher_id: int) -> None:
+    photo_dir = settings.storage_dir / "teacher_photos"
+    if not photo_dir.is_dir():
+        return
+    for old_file in photo_dir.glob(f"teacher_{teacher_id}.*"):
+        try:
+            old_file.unlink()
+        except OSError:
+            pass
+
+
+def _detect_teacher_image_type(content: bytes) -> tuple[str, str]:
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png", ".png"
+    if content.startswith(b"\xff\xd8"):
+        return "image/jpeg", ".jpg"
+    if len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return "image/webp", ".webp"
+    raise HTTPException(status.HTTP_400_BAD_REQUEST, "Photos must be JPEG, PNG, or WebP images.")
 
 
 @router.post("/admin/teachers")
@@ -2213,6 +2571,20 @@ def create_teacher(body: dict, db: Session = Depends(get_db), current_user: User
         assigned_by_label=format_admin_attribution(current_user),
     )
     db.add(teacher_prof)
+    record_audit(
+        db,
+        action="create",
+        action_category="creation",
+        entity_type="teacher",
+        entity_id=user.id,
+        target_label=f"{name} ({email})",
+        actor=current_user,
+        department=teacher_prof.department,
+        teacher_id=user.id,
+        teacher_name=name,
+        summary=f"Created teacher account for {name} ({teacher_prof.department or 'No dept'})",
+        details={"email": email, "designation": teacher_prof.designation},
+    )
     db.commit()
     db.refresh(user)
     return {
@@ -2230,6 +2602,7 @@ def create_teacher(body: dict, db: Session = Depends(get_db), current_user: User
         "website": teacher_prof.website,
         "assigned_by": teacher_prof.assigned_by_label,
         "assigned_by_id": teacher_prof.assigned_by_id,
+        "picture": user.picture,
         "status": "Active",
     }
 
@@ -2247,9 +2620,9 @@ def update_teacher(
 
     # Enforce dept scoping: system admins can only edit teachers in their own dept
     scoped_dept = _dept_for_role(current_user)
+    prof = db.scalar(select(TeacherProfile).where(TeacherProfile.user_id == teacher.id))
     if scoped_dept:
-        prof_check = db.scalar(select(TeacherProfile).where(TeacherProfile.user_id == teacher.id))
-        if prof_check and prof_check.department and prof_check.department != scoped_dept:
+        if prof and prof.department and prof.department != scoped_dept:
             raise HTTPException(status.HTTP_403_FORBIDDEN, f"You can only manage {scoped_dept} teachers.")
 
     email = (body.get("email") or "").strip().lower()
@@ -2272,13 +2645,25 @@ def update_teacher(
     if email != teacher.email and db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "A teacher with this email already exists.")
 
+    before_teacher = {
+        "name": teacher.name,
+        "email": teacher.email,
+        "department": prof.department if prof else None,
+        "designation": prof.designation if prof else None,
+        "education": prof.education if prof else None,
+        "professionalMembership": prof.professional_membership if prof else None,
+        "researchFields": prof.research_fields if prof else None,
+        "pabxExt": prof.pabx_ext if prof else None,
+        "phone": prof.phone if prof else None,
+        "website": prof.website if prof else None,
+    }
+
     teacher.name = name
     teacher.email = email
     
     if password:
         teacher.password_hash = hash_password(password)
 
-    prof = db.scalar(select(TeacherProfile).where(TeacherProfile.user_id == teacher.id))
     if not prof:
         prof = TeacherProfile(user_id=teacher.id, name=teacher.name, email=teacher.email)
         db.add(prof)
@@ -2294,6 +2679,37 @@ def update_teacher(
     prof.phone = phone or None
     prof.website = website or None
 
+    after_teacher = {
+        "name": teacher.name,
+        "email": teacher.email,
+        "department": prof.department,
+        "designation": prof.designation,
+        "education": prof.education,
+        "professionalMembership": prof.professional_membership,
+        "researchFields": prof.research_fields,
+        "pabxExt": prof.pabx_ext,
+        "phone": prof.phone,
+        "website": prof.website,
+    }
+    diff = build_field_changes(
+        before_teacher,
+        after_teacher,
+        extra={"login_updated": True} if password else None,
+    )
+    record_audit(
+        db,
+        action="update",
+        action_category="update",
+        entity_type="teacher",
+        entity_id=teacher.id,
+        target_label=f"{teacher.name} ({teacher.email})",
+        actor=current_user,
+        department=prof.department,
+        teacher_id=teacher.id,
+        teacher_name=teacher.name,
+        summary=summarize_changes(diff, f"Updated teacher profile for {teacher.name}"),
+        details=diff,
+    )
     db.commit()
     db.refresh(teacher)
     display_status = prof.status or ("Active" if teacher.is_active else "Disabled")
@@ -2310,8 +2726,86 @@ def update_teacher(
         "pabxExt": prof.pabx_ext,
         "phone": prof.phone,
         "website": prof.website,
+        "picture": teacher.picture,
         "status": display_status,
     }
+
+
+@router.post("/admin/teachers/{teacher_id}/photo")
+async def upload_teacher_photo(
+    teacher_id: int,
+    photo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(system_admin_only),
+):
+    teacher = db.get(User, teacher_id)
+    if not teacher:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Teacher not found.")
+
+    scoped_dept = _dept_for_role(current_user)
+    if scoped_dept:
+        prof_check = db.scalar(select(TeacherProfile).where(TeacherProfile.user_id == teacher.id))
+        if prof_check and prof_check.department and prof_check.department != scoped_dept:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"You can only manage {scoped_dept} teachers.")
+
+    content = await photo.read()
+    if not content:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Uploaded photo is empty.")
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Teacher photo must be under 5 MB.")
+
+    _, suffix = _detect_teacher_image_type(content)
+    photo_dir = _teacher_photo_dir()
+    _remove_teacher_photo_files(teacher.id)
+    photo_path = photo_dir / f"teacher_{teacher.id}{suffix}"
+    photo_path.write_bytes(content)
+
+    prev_picture = teacher.picture
+    picture_url = f"/api/teachers/{teacher.id}/photo?v={int(time.time() * 1000)}"
+    teacher.picture = picture_url
+    prof_photo = db.scalar(select(TeacherProfile).where(TeacherProfile.user_id == teacher.id))
+    record_audit(
+        db,
+        action="upload_photo",
+        action_category="update",
+        entity_type="teacher",
+        entity_id=teacher.id,
+        target_label=f"{teacher.name} ({teacher.email})",
+        actor=current_user,
+        department=prof_photo.department if prof_photo else None,
+        teacher_id=teacher.id,
+        teacher_name=teacher.name,
+        summary=f"Uploaded profile photo for teacher {teacher.name}",
+        details=build_field_changes({"picture": prev_picture}, {"picture": picture_url}),
+    )
+    db.commit()
+    return {
+        "status": "submitted",
+        "picture": picture_url,
+    }
+
+
+@router.get("/teachers/{teacher_id}/photo")
+def get_teacher_photo(teacher_id: int):
+    photo_dir = settings.storage_dir / "teacher_photos"
+    if not photo_dir.is_dir():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Teacher photo not found.")
+
+    mime_map = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+    }
+    for candidate in sorted(photo_dir.glob(f"teacher_{teacher_id}.*")):
+        if candidate.is_file():
+            media_type = mime_map.get(candidate.suffix.lower(), "image/jpeg")
+            return Response(
+                content=candidate.read_bytes(),
+                media_type=media_type,
+                headers={"Cache-Control": "public, max-age=300"},
+            )
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "Teacher photo not found.")
 
 
 @router.patch("/admin/teachers/{teacher_id}/status")
@@ -2336,15 +2830,34 @@ def update_teacher_status(
     valid_statuses = {"Active", "On leave", "Pending", "Disabled", "Resigned"}
     if status_value not in valid_statuses:
         status_value = "Active"
+    prev_is_active = teacher.is_active
     teacher.is_active = status_value not in {"Disabled", "Resigned"}
 
     prof = db.scalar(select(TeacherProfile).where(TeacherProfile.user_id == teacher.id))
+    prev_status = prof.status if prof else ("Active" if prev_is_active else "Disabled")
     if not prof:
         prof = TeacherProfile(user_id=teacher.id, name=teacher.name, email=teacher.email, status=status_value)
         db.add(prof)
     else:
         prof.status = status_value
 
+    record_audit(
+        db,
+        action="update",
+        action_category="update",
+        entity_type="teacher",
+        entity_id=teacher.id,
+        target_label=f"{teacher.name} ({teacher.email})",
+        actor=current_user,
+        department=prof.department,
+        teacher_id=teacher.id,
+        teacher_name=teacher.name,
+        summary=f"Changed teacher {teacher.name} status from {prev_status} to {status_value}",
+        details=build_field_changes(
+            {"status": prev_status, "is_active": prev_is_active},
+            {"status": status_value, "is_active": teacher.is_active},
+        ),
+    )
     db.commit()
     db.refresh(teacher)
     return {"id": teacher.id, "name": teacher.name, "status": prof.status}
@@ -2408,6 +2921,23 @@ def create_student(
         linked_user.name = body.name
         linked_user.is_active = True
 
+    db.flush()
+    record_audit(
+        db,
+        action="create",
+        action_category="creation",
+        entity_type="student",
+        entity_id=roster.id,
+        target_label=f"{roster.roll} · {roster.full_name}",
+        actor=current_user,
+        department=roster.department,
+        session=roster.session,
+        student_id=linked_user.id,
+        student_roll=roster.roll,
+        student_name=roster.full_name,
+        summary=f"Created student roster entry {roster.roll} ({roster.full_name})",
+        details={"email": email, "session": roster.session},
+    )
     db.commit()
     db.refresh(roster)
     return {
@@ -2536,6 +3066,19 @@ async def bulk_upload_students(
         except Exception as error:
             skipped_items.append({"row": row_number, "data": raw, "reason": str(error)})
 
+    if added > 0:
+        record_audit(
+            db,
+            action="bulk_upload",
+            action_category="creation",
+            entity_type="student",
+            target_label=file.filename or "students_upload",
+            actor=current_user,
+            department=_dept_for_role(current_user),
+            summary=f"Bulk uploaded {added} student roster entries from {file.filename or 'file'} ({len(skipped_items)} skipped)",
+            details={"added": added, "skipped": len(skipped_items), "rolls": sorted(seen_rolls)[:25]},
+        )
+
     try:
         db.commit()
     except Exception as error:
@@ -2556,7 +3099,7 @@ async def upload_student_photo(
     student_id: int,
     photo: UploadFile = File(...),
     db: Session = Depends(get_db),
-    _: User = Depends(admin_only),
+    current_user: User = Depends(admin_only),
 ):
     roster = db.get(StudentRoster, student_id)
     if not roster:
@@ -2573,6 +3116,7 @@ async def upload_student_photo(
         mime_type = "image/jpeg"
     else:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Photos must be JPEG or PNG images.")
+    prev_photo_path = roster.photo_path
     roster.photo_data = content
     roster.photo_mime_type = mime_type
     dept = (roster.department or "GENERAL").strip()
@@ -2587,12 +3131,36 @@ async def upload_student_photo(
     # photo is only the canonical roll.jpg; the pose-based face samples remain in the
     # department folder and continue to drive live recognition.
     roster.face_enrollment_version = 0
+    roster_id_val = roster.id
+    roster_roll_val = roster.roll
+    roster_name_val = roster.full_name
+    roster_dept_val = roster.department
+    roster_sess_val = roster.session
+    roster_term_val = roster.profile.current_semester if roster.profile else None
+    profile_uid = roster.profile.user_id if roster.profile else None
     if roster.profile:
         student_id = roster.profile.user_id
         db.execute(delete(FaceSample).where(FaceSample.student_id == student_id))
         face_folder = settings.storage_dir / "faces" / str(student_id)
         if face_folder.exists():
             shutil.rmtree(face_folder)
+    record_audit(
+        db,
+        action="upload_photo",
+        action_category="update",
+        entity_type="student",
+        entity_id=roster_id_val,
+        target_label=f"{roster_roll_val} · {roster_name_val}",
+        actor=current_user,
+        department=roster_dept_val,
+        session=roster_sess_val,
+        term=roster_term_val,
+        student_id=profile_uid,
+        student_roll=roster_roll_val,
+        student_name=roster_name_val,
+        summary=f"Uploaded official roster photo for {roster_roll_val} ({roster_name_val})",
+        details=build_field_changes({"photo_path": prev_photo_path}, {"photo_path": roster.photo_path}),
+    )
     db.commit()
     return {
         "status": "submitted",
@@ -2615,7 +3183,7 @@ def update_student_roster(
     student_id: int,
     body: AdminStudentUpdateIn,
     db: Session = Depends(get_db),
-    _: User = Depends(admin_only),
+    current_user: User = Depends(admin_only),
 ):
     roster = db.get(StudentRoster, student_id)
     if not roster:
@@ -2642,6 +3210,14 @@ def update_student_roster(
     if roster.profile and linked_user and linked_user.id != roster.profile.user_id:
         raise HTTPException(status.HTTP_409_CONFLICT, "This email is already linked to another student account.")
 
+    before_student = {
+        "name": roster.full_name,
+        "roll": roster.roll,
+        "email": roster.email,
+        "department": roster.department,
+        "session": roster.session,
+        "phone": roster.phone,
+    }
     raw_pwd = (body.password or "").strip() if body.password else None
     if raw_pwd:
         pwd_hash = hash_password(raw_pwd)
@@ -2675,6 +3251,36 @@ def update_student_roster(
         roster.profile.user.email = email
         roster.profile.user.is_active = True
     roster.is_active = True
+    after_student = {
+        "name": roster.full_name,
+        "roll": roster.roll,
+        "email": roster.email,
+        "department": roster.department,
+        "session": roster.session,
+        "phone": roster.phone,
+    }
+    student_diff = build_field_changes(
+        before_student,
+        after_student,
+        extra={"login_updated": True} if raw_pwd else None,
+    )
+    record_audit(
+        db,
+        action="update",
+        action_category="update",
+        entity_type="student",
+        entity_id=roster.id,
+        target_label=f"{roster.roll} · {roster.full_name}",
+        actor=current_user,
+        department=roster.department,
+        session=roster.session,
+        term=roster.profile.current_semester if roster.profile else None,
+        student_id=roster.profile.user_id if roster.profile else None,
+        student_roll=roster.roll,
+        student_name=roster.full_name,
+        summary=summarize_changes(student_diff, f"Updated student roster details for {roster.roll} ({roster.full_name})"),
+        details=student_diff,
+    )
     db.commit()
     return {
         "id": roster.id,
@@ -2689,7 +3295,7 @@ def update_student_roster(
 
 
 @router.delete("/admin/students/{student_id}")
-def delete_student_roster(student_id: int, db: Session = Depends(get_db), _: User = Depends(admin_only)):
+def delete_student_roster(student_id: int, db: Session = Depends(get_db), current_user: User = Depends(admin_only)):
     roster = db.get(StudentRoster, student_id)
     if not roster:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Student roster record not found.")
@@ -2697,6 +3303,23 @@ def delete_student_roster(student_id: int, db: Session = Depends(get_db), _: Use
     if roster.profile:
         roster.is_active = False
         roster.profile.user.is_active = False
+        record_audit(
+            db,
+            action="delete",
+            action_category="deletion",
+            entity_type="student",
+            entity_id=roster.id,
+            target_label=f"{roster.roll} · {roster.full_name}",
+            actor=current_user,
+            department=roster.department,
+            session=roster.session,
+            term=roster.profile.current_semester,
+            student_id=roster.profile.user_id,
+            student_roll=roster.roll,
+            student_name=roster.full_name,
+            summary=f"Disabled student account & roster entry {roster.roll} ({roster.full_name})",
+            details={"disabled": True},
+        )
         db.commit()
         return {"deleted": False, "disabled": True}
 
@@ -2704,13 +3327,27 @@ def delete_student_roster(student_id: int, db: Session = Depends(get_db), _: Use
         waiting_user = db.scalar(select(User).where(User.email == roster.email, User.role == "student"))
         if waiting_user:
             waiting_user.is_active = False
+    record_audit(
+        db,
+        action="delete",
+        action_category="deletion",
+        entity_type="student",
+        entity_id=roster.id,
+        target_label=f"{roster.roll} · {roster.full_name}",
+        actor=current_user,
+        department=roster.department,
+        session=roster.session,
+        student_roll=roster.roll,
+        student_name=roster.full_name,
+        summary=f"Deleted student roster entry {roster.roll} ({roster.full_name})",
+    )
     db.delete(roster)
     db.commit()
     return {"deleted": True, "disabled": False}
 
 
 @router.delete("/admin/legacy-students/{user_id}")
-def delete_legacy_student(user_id: int, db: Session = Depends(get_db), _: User = Depends(admin_only)):
+def delete_legacy_student(user_id: int, db: Session = Depends(get_db), current_user: User = Depends(admin_only)):
     user = db.get(User, user_id)
     if not user or user.role != "student" or not user.profile:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Legacy student account not found.")
@@ -2722,6 +3359,23 @@ def delete_legacy_student(user_id: int, db: Session = Depends(get_db), _: User =
 
     face_samples = db.scalars(select(FaceSample).where(FaceSample.student_id == user.id)).all()
     face_paths = [Path(sample.file_path) for sample in face_samples]
+    prof = user.profile
+    record_audit(
+        db,
+        action="delete",
+        action_category="deletion",
+        entity_type="student",
+        entity_id=user.id,
+        target_label=f"{prof.roll} · {prof.full_name}",
+        actor=current_user,
+        department=prof.department,
+        session=prof.session,
+        term=prof.current_semester,
+        student_id=user.id,
+        student_roll=prof.roll,
+        student_name=prof.full_name,
+        summary=f"Deleted legacy student account {prof.roll} ({prof.full_name})",
+    )
     db.execute(delete(Attendance).where(Attendance.student_id == user.id))
     db.execute(delete(Enrollment).where(Enrollment.student_id == user.id))
     db.execute(delete(FaceSample).where(FaceSample.student_id == user.id))
@@ -2854,16 +3508,29 @@ def list_admin_settings(db: Session = Depends(get_db), _: User = Depends(super_a
 
 
 @router.put("/admin/settings/{key}")
-def update_admin_setting(key: str, body: dict, db: Session = Depends(get_db), _: User = Depends(super_admin_only)):
+def update_admin_setting(key: str, body: dict, db: Session = Depends(get_db), current_user: User = Depends(system_admin_only)):
     setting = db.scalar(select(AdminSetting).where(AdminSetting.key == key))
     if setting is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Setting not found.")
     
+    prev = {"enabled": setting.enabled, "value": setting.value}
     if "enabled" in body:
         setting.enabled = bool(body["enabled"])
     if "value" in body:
         setting.value = body["value"]
         
+    setting_diff = build_field_changes(prev, {"enabled": setting.enabled, "value": setting.value})
+    record_audit(
+        db,
+        action="update",
+        action_category="update",
+        entity_type="setting",
+        entity_id=setting.key,
+        target_label=setting.label,
+        actor=current_user,
+        summary=summarize_changes(setting_diff, f"Updated system setting '{setting.label}' ({setting.key})"),
+        details=setting_diff,
+    )
     db.commit()
     db.refresh(setting)
     return {
@@ -2880,7 +3547,7 @@ def update_admin_setting(key: str, body: dict, db: Session = Depends(get_db), _:
 def enroll_students(
     body: StudentCourseEnrollmentIn,
     db: Session = Depends(get_db),
-    _: User = Depends(admin_only),
+    current_user: User = Depends(admin_only),
 ):
     course = db.get(Course, body.course_id)
     if not course or not course.is_active:
@@ -2929,5 +3596,21 @@ def enroll_students(
         if not existing:
             db.add(Enrollment(student_id=student_id, course_id=course.id, semester=body.semester))
             saved += 1
+    record_audit(
+        db,
+        action="assign",
+        action_category="assignment",
+        entity_type="enrollment",
+        entity_id=course.id,
+        target_label=f"{course.code} ({len(set(body.student_ids))} students)",
+        actor=current_user,
+        department=course.department,
+        course_code=course.code,
+        course_title=course.title,
+        session=course.session,
+        term=body.semester,
+        summary=f"Enrolled {saved} new students in {course.code} ({body.semester})",
+        details={"student_ids": sorted(set(body.student_ids))[:30], "saved": saved},
+    )
     db.commit()
     return {"saved": saved, "course_id": course.id, "semester": body.semester}

@@ -42,6 +42,45 @@ const RESEARCH_FIELDS = [
   "Renewable Energy", "Robotics", "Bioinformatics", "Cloud Computing"
 ];
 
+function resolveTeacherPhotoSrc(picture) {
+  if (!picture) return ''
+  const raw = String(picture).trim()
+  if (!raw) return ''
+  if (/^(https?:|data:|blob:)/i.test(raw)) return raw
+  const baseUrl = api.defaults.baseURL || ''
+  if (raw.startsWith('/api/') && /^https?:\/\//i.test(baseUrl)) {
+    try {
+      return `${new URL(baseUrl).origin}${raw}`
+    } catch {
+      return raw
+    }
+  }
+  return raw
+}
+
+function TeacherCardPhoto({ picture, name }) {
+  const [failedSrc, setFailedSrc] = useState(null)
+  const src = resolveTeacherPhotoSrc(picture)
+
+  if (src && failedSrc !== src) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        onError={() => setFailedSrc(src)}
+        className="w-full aspect-[3/4] object-cover bg-stone-100 border-4 border-white shadow-sm ring-1 ring-stone-200"
+      />
+    )
+  }
+
+  return (
+    <div className="w-full aspect-[3/4] bg-stone-100 border-4 border-white shadow-sm ring-1 ring-stone-200 flex flex-col items-center justify-center text-stone-400">
+      <UserRound size={32} />
+      <span className="mt-2 text-[10px] uppercase tracking-wider font-semibold">No Photo</span>
+    </div>
+  )
+}
+
 function SearchableDropdown({
   label = "All Research Areas",
   value,
@@ -353,6 +392,7 @@ export default function TeacherManagement() {
   })
   const [photo, setPhoto] = useState(null)
   const [photoName, setPhotoName] = useState('')
+  const photoInputRef = useRef(null)
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
   
@@ -546,6 +586,7 @@ export default function TeacherManagement() {
     setResearchSearch('')
     setPhoto(null)
     setPhotoName('')
+    if (photoInputRef.current) photoInputRef.current.value = ''
   }
 
   const handleEditTeacher = (teacher) => {
@@ -566,6 +607,7 @@ export default function TeacherManagement() {
     setResearchSearch(teacher.researchFields || '')
     setPhoto(null)
     setPhotoName('')
+    if (photoInputRef.current) photoInputRef.current.value = ''
     
     // Scroll to the form section
     const formSection = document.getElementById('teacher-form-section')
@@ -578,6 +620,7 @@ export default function TeacherManagement() {
     event.preventDefault()
     if (!form.name || !form.email) return
 
+    const wasEditing = Boolean(editingId)
     try {
       const payload = {
         name: form.name,
@@ -595,37 +638,54 @@ export default function TeacherManagement() {
       if (form.password) payload.password = form.password
 
       let data
-      if (editingId) {
+      if (wasEditing) {
         const response = await api.patch(`/admin/teachers/${editingId}`, payload)
         data = response.data
-        setTeachers((current) => current.map((teacher) => teacher.id === editingId ? {
-          ...teacher,
-          ...data,
-          name: data.name,
-          email: data.email,
-          department: data.department || form.department,
-          designation: data.designation || form.designation,
-          status: data.status || teacher.status,
-        } : teacher))
-        setNotice(`Teacher ${data.name} updated.`)
       } else {
         const response = await api.post('/admin/teachers', payload)
         data = response.data
         setTeachers((current) => [{
           ...data,
           department: data.department || form.department,
-          designation: form.designation,
+          designation: data.designation || form.designation,
+          picture: data.picture || null,
           courses: 0,
           students: 0,
           status: data.status || 'Active',
           lastLogin: 'Now',
         }, ...current])
+        setEditingId(data.id)
+      }
+
+      if (photo && data?.id) {
+        const formData = new FormData()
+        formData.append('photo', photo)
+        const photoRes = await api.post(`/admin/teachers/${data.id}/photo`, formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+        data = { ...data, picture: photoRes.data?.picture || data.picture }
+      }
+
+      setTeachers((current) => current.map((teacher) => teacher.id === data.id ? {
+        ...teacher,
+        ...data,
+        name: data.name,
+        email: data.email,
+        department: data.department || form.department,
+        designation: data.designation || form.designation,
+        picture: data.picture ?? teacher.picture,
+        status: data.status || teacher.status,
+      } : teacher))
+
+      if (wasEditing) {
+        setNotice(`Teacher ${data.name} updated${photo ? ' with photo' : ''}.`)
+      } else {
         setNotice(`Teacher ${data.name} saved to the database${photo ? ' with photo' : ''}.`)
       }
 
       resetTeacherForm()
     } catch (error) {
-      setNotice(errorMessage(error, editingId ? 'Teacher could not be updated.' : 'Teacher could not be created.'))
+      setNotice(errorMessage(error, wasEditing ? 'Teacher could not be updated.' : 'Teacher could not be created.'))
     }
   }
 
@@ -734,7 +794,7 @@ export default function TeacherManagement() {
           </div>
         )}
 
-        {/* Action Buttons: Edit details | Active | Leave | Resigned */}
+        {/* Action Buttons: Edit details + status transition buttons */}
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -743,55 +803,42 @@ export default function TeacherManagement() {
           >
             Edit details
           </button>
-          
-          <button
-            type="button"
-            onClick={() => updateStatus(teacher.id, 'Active')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[13px] font-semibold ring-1 transition-all shadow-2xs cursor-pointer ${
-              (teacher.status === 'Active' || !teacher.status)
-                ? 'bg-emerald-50 text-emerald-800 ring-emerald-300 font-bold'
-                : 'border border-stone-200 bg-white text-stone-600 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200'
-            }`}
-          >
-            Active
-          </button>
 
-          <button
-            type="button"
-            onClick={() => updateStatus(teacher.id, 'On leave')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[13px] font-semibold ring-1 transition-all shadow-2xs cursor-pointer ${
-              (teacher.status === 'On leave' || teacher.status === 'Leave')
-                ? 'bg-amber-50 text-amber-800 ring-amber-300 font-bold'
-                : 'border border-amber-200 bg-amber-50/60 text-amber-800 hover:bg-amber-100/80'
-            }`}
-          >
-            Leave
-          </button>
+          {!(teacher.status === 'Active' || !teacher.status) && (
+            <button
+              type="button"
+              onClick={() => updateStatus(teacher.id, 'Active')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-1.5 text-[13px] font-semibold text-emerald-800 hover:bg-emerald-100/80 transition-all shadow-2xs cursor-pointer"
+            >
+              Active
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => updateStatus(teacher.id, 'Resigned')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[13px] font-semibold ring-1 transition-all shadow-2xs cursor-pointer ${
-              (teacher.status === 'Resigned' || teacher.status === 'Disabled')
-                ? 'bg-rose-50 text-rose-800 ring-rose-300 font-bold'
-                : 'border border-rose-200 bg-rose-50/60 text-rose-800 hover:bg-rose-100/80'
-            }`}
-          >
-            Resigned
-          </button>
+          {!(teacher.status === 'On leave' || teacher.status === 'Leave') && (
+            <button
+              type="button"
+              onClick={() => updateStatus(teacher.id, 'On leave')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/60 px-3.5 py-1.5 text-[13px] font-semibold text-amber-800 hover:bg-amber-100/80 transition-all shadow-2xs cursor-pointer"
+            >
+              Leave
+            </button>
+          )}
+
+          {!(teacher.status === 'Resigned' || teacher.status === 'Disabled') && (
+            <button
+              type="button"
+              onClick={() => updateStatus(teacher.id, 'Resigned')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/60 px-3.5 py-1.5 text-[13px] font-semibold text-rose-800 hover:bg-rose-100/80 transition-all shadow-2xs cursor-pointer"
+            >
+              Resigned
+            </button>
+          )}
         </div>
       </div>
 
       {/* Right Column: Photo */}
       <div className="w-32 shrink-0 md:w-36 self-start">
-        {teacher.picture ? (
-          <img src={teacher.picture} alt={teacher.name} className="w-full aspect-[3/4] object-cover bg-stone-100 border-4 border-white shadow-sm ring-1 ring-stone-200" />
-        ) : (
-          <div className="w-full aspect-[3/4] bg-stone-100 border-4 border-white shadow-sm ring-1 ring-stone-200 flex flex-col items-center justify-center text-stone-400">
-            <UserRound size={32} />
-            <span className="mt-2 text-[10px] uppercase tracking-wider font-semibold">No Photo</span>
-          </div>
-        )}
+        <TeacherCardPhoto picture={teacher.picture} name={teacher.name} />
       </div>
     </div>
   )
@@ -1004,7 +1051,7 @@ export default function TeacherManagement() {
                 )}
               </label>
 
-              <label className="block space-y-1.5">
+              <div className="block space-y-1.5">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-stone-500">Teacher photo</span>
                 <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-stone-300 bg-stone-50 px-3 py-2.5 text-sm text-stone-600 hover:border-emerald-400 hover:bg-emerald-50/30">
                   <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200">
@@ -1012,6 +1059,7 @@ export default function TeacherManagement() {
                   </span>
                   <span className="min-w-0 flex-1 truncate">{photoName || 'Choose teacher photo'}</span>
                   <input
+                    ref={photoInputRef}
                     type="file"
                     accept="image/*"
                     className="hidden"
@@ -1022,7 +1070,7 @@ export default function TeacherManagement() {
                     }}
                   />
                 </label>
-              </label>
+              </div>
             </div>
 
             <div className="flex gap-3 justify-end mt-4">

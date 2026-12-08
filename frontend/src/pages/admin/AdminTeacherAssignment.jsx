@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { Check, Plus, Search, ChevronDown, X, RotateCcw } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowRight, Check, Plus, Search, ChevronDown, X, RotateCcw, UserMinus } from 'lucide-react'
 import api, { errorMessage, getScopedDept } from '../../lib/api'
 import { useAuth } from '../../context/AuthContext'
 
@@ -269,6 +269,16 @@ export default function AdminTeacherAssignment() {
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-stone-500">Resource Allocation</p>
             <h2 className="mt-2 font-display text-3xl font-bold text-stone-900">Teacher assignment</h2>
           </div>
+
+          <Link
+            to="/admin/courses#unassign-teachers"
+            className="inline-flex items-center gap-2 self-start rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-xs font-semibold text-rose-700 shadow-2xs transition-colors hover:bg-rose-50 hover:text-rose-800 sm:text-sm lg:self-center"
+            title="Go to Course Management to unassign teachers"
+          >
+            <UserMinus size={15} />
+            Unassignment of teachers
+            <ArrowRight size={14} />
+          </Link>
         </div>
       </section>
 

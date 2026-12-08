@@ -42,7 +42,7 @@ export function AuthProvider({ children }) {
     queryClient.clear()
   }, [queryClient])
 
-  const logout = useCallback(() => {
+  const clearSession = useCallback(() => {
     sessionStorage.removeItem(TOKEN_KEY)
     sessionStorage.removeItem(SUPER_ADMIN_SCOPE_KEY)
     setSuperAdminScope(null)
@@ -50,6 +50,16 @@ export function AuthProvider({ children }) {
     setOnboarding(null)
     queryClient.clear()
   }, [queryClient])
+
+  const logout = useCallback(() => {
+    const token = sessionStorage.getItem(TOKEN_KEY)
+    if (token) {
+      api
+        .post('/auth/logout', {}, { headers: { Authorization: `Bearer ${token}` }, skipNetworkRetry: true })
+        .catch(() => {})
+    }
+    clearSession()
+  }, [clearSession])
 
   // On page load: if a token is saved in this tab, ask the backend who we are
   useEffect(() => {
@@ -60,15 +70,15 @@ export function AuthProvider({ children }) {
         setUser(data.user)
         setOnboarding(data.onboarding)
       })
-      .catch(logout)
+      .catch(clearSession)
       .finally(() => setLoading(false))
-  }, [logout])
+  }, [clearSession])
 
   // Token expired while using the app
   useEffect(() => {
-    window.addEventListener('auth:expired', logout)
-    return () => window.removeEventListener('auth:expired', logout)
-  }, [logout])
+    window.addEventListener('auth:expired', clearSession)
+    return () => window.removeEventListener('auth:expired', clearSession)
+  }, [clearSession])
 
   const startSession = (data) => {
     sessionStorage.setItem(TOKEN_KEY, data.access_token)

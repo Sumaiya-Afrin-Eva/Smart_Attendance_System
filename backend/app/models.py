@@ -367,3 +367,37 @@ class DepartmentKiosk(Base):
     created_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now, onupdate=datetime.now)
 
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    __table_args__ = (
+        Index("ix_audit_logs_created_action", "created_at", "action"),
+        Index("ix_audit_logs_dept_term_session", "department", "term", "session"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now, index=True)
+    action: Mapped[str] = mapped_column(String(40), index=True)
+    action_category: Mapped[str] = mapped_column(String(30), index=True)
+    actor_id: Mapped[int | None] = mapped_column(Integer, index=True, default=None)
+    actor_name: Mapped[str | None] = mapped_column(String(120), index=True, default=None)
+    actor_email: Mapped[str | None] = mapped_column(String(255), index=True, default=None)
+    actor_role: Mapped[str | None] = mapped_column(String(40), index=True, default=None)
+    entity_type: Mapped[str] = mapped_column(String(50), index=True)
+    entity_id: Mapped[str | None] = mapped_column(String(80), index=True, default=None)
+    target_label: Mapped[str | None] = mapped_column(String(255), default=None)
+    department: Mapped[str | None] = mapped_column(String(40), index=True, default=None)
+    course_code: Mapped[str | None] = mapped_column(String(30), index=True, default=None)
+    course_title: Mapped[str | None] = mapped_column(String(150), default=None)
+    session: Mapped[str | None] = mapped_column(String(30), index=True, default=None)
+    term: Mapped[str | None] = mapped_column(String(20), index=True, default=None)
+    teacher_id: Mapped[int | None] = mapped_column(Integer, index=True, default=None)
+    teacher_name: Mapped[str | None] = mapped_column(String(120), index=True, default=None)
+    student_id: Mapped[int | None] = mapped_column(Integer, index=True, default=None)
+    student_roll: Mapped[str | None] = mapped_column(String(30), index=True, default=None)
+    student_name: Mapped[str | None] = mapped_column(String(120), index=True, default=None)
+    summary: Mapped[str] = mapped_column(String(500))
+    details: Mapped[str | None] = mapped_column(Text, default=None)
+    ip_address: Mapped[str | None] = mapped_column(String(64), default=None)
+    status: Mapped[str] = mapped_column(String(20), default="success", index=True)
+

@@ -114,10 +114,12 @@ export default function TeacherScheduleChangeRequests({ routine }) {
     }
 
     refreshRequests()
-    const timer = window.setInterval(refreshRequests, 30000)
+    const timer = window.setInterval(refreshRequests, 5000)
+    window.addEventListener('focus', refreshRequests)
     return () => {
       active = false
       window.clearInterval(timer)
+      window.removeEventListener('focus', refreshRequests)
     }
   }, [])
 

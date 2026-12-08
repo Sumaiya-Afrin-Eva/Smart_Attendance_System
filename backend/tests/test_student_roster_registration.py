@@ -1484,7 +1484,7 @@ def test_student_device_binding_is_one_to_one_and_admin_reset_is_audited():
     assert rebound.status_code == 200, rebound.text
 
 
-def test_admin_bootstrap_and_login_require_server_access_code(monkeypatch):
+def test_admin_bootstrap_requires_server_code_but_login_uses_password(monkeypatch):
     reset_db()
     monkeypatch.setattr(settings, "admin_access_code", "private-test-code")
     with SessionLocal() as db:
@@ -1507,9 +1507,6 @@ def test_admin_bootstrap_and_login_require_server_access_code(monkeypatch):
     assert created.json()["user"]["role"] == "admin"
 
     login_payload = {"email": payload["email"], "password": payload["password"]}
-    denied_login = client.post("/api/auth/login", json=login_payload)
-    assert denied_login.status_code == 401
-    login_payload["access_code"] = "private-test-code"
     allowed_login = client.post("/api/auth/login", json=login_payload)
     assert allowed_login.status_code == 200, allowed_login.text
 

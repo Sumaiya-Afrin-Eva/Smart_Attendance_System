@@ -6,6 +6,7 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select, delete
 from sqlalchemy.orm import Session
 
+from ..audit import record_audit
 from ..database import get_db
 from ..models import DepartmentKiosk, User
 from ..security import get_current_user, require_role, hash_password
@@ -240,6 +241,25 @@ def create_department_kiosk(
         notes=body.notes.strip() if body.notes else None,
     )
     db.add(kiosk)
+    db.flush()
+    record_audit(
+        db,
+        action="create",
+        action_category="creation",
+        entity_type="kiosk",
+        entity_id=kiosk.id,
+        target_label=f"{raw_dept} ({body.dept_name.strip()})",
+        actor=user,
+        department=raw_dept,
+        summary=f"Provisioned department kiosk {raw_dept} and admin accounts",
+        details={
+            "dept_code": raw_dept,
+            "dept_name": body.dept_name.strip(),
+            "location": kiosk.location,
+            "system_admin_email": sys_email,
+            "student_admin_email": std_email,
+        },
+    )
     db.commit()
     db.refresh(kiosk)
 
@@ -381,6 +401,24 @@ def delete_department_kiosk(
         if std_u:
             db.delete(std_u)
 
+    dept_name = kiosk.dept_name
+    record_audit(
+        db,
+        action="delete",
+        action_category="deletion",
+        entity_type="kiosk",
+        entity_id=kiosk.id,
+        target_label=f"{clean_dept} ({dept_name})",
+        actor=user,
+        department=clean_dept,
+        summary=f"Deleted department kiosk {clean_dept} and associated admin accounts",
+        details={
+            "dept_code": clean_dept,
+            "dept_name": dept_name,
+            "system_admin_email": kiosk.system_admin_email,
+            "student_admin_email": kiosk.student_admin_email,
+        },
+    )
     db.delete(kiosk)
     db.commit()
 
