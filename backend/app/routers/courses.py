@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile, status
 from fastapi.responses import Response
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
@@ -949,9 +949,25 @@ def teacher_course_attendance_sheets(
     return sheets
 
 
+def _effective_dept(user: User, scope_dept_header: str | None = None) -> str | None:
+    """Return strict role department for department admins, or optional workspace department for super_admin."""
+    role_dept = _dept_for_role(user)
+    if role_dept:
+        return role_dept
+    if user.role == "super_admin" and scope_dept_header:
+        cleaned = scope_dept_header.strip().upper()
+        if cleaned and cleaned != "ALL":
+            return cleaned
+    return None
+
+
 @router.get("/admin/overview-stats")
-def admin_overview_stats(db: Session = Depends(get_db), current_user: User = Depends(admin_only)):
-    scoped_dept = _dept_for_role(current_user)
+def admin_overview_stats(
+    scope_dept: str | None = Header(default=None, alias="X-Admin-Scope-Dept"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(admin_only),
+):
+    scoped_dept = _effective_dept(current_user, scope_dept)
 
     teacher_q = select(func.count(TeacherProfile.id))
     course_q = select(func.count(Course.id)).where(Course.is_active.is_(True))
@@ -984,6 +1000,7 @@ def admin_list_courses(
     include_archived: bool = False,
     session: str | None = None,
     semester: str | None = None,
+    scope_dept: str | None = Header(default=None, alias="X-Admin-Scope-Dept"),
     db: Session = Depends(get_db),
     current_user: User = Depends(admin_only),
 ):
@@ -994,8 +1011,8 @@ def admin_list_courses(
         query = query.where(Course.session == session.strip())
     if semester:
         query = query.where(Course.semester == semester.strip())
-    # Enforce dept isolation: system admins only see their own dept's courses
-    scoped_dept = _dept_for_role(current_user)
+    # Enforce dept isolation: department admins see their own dept; super_admin respects active workspace scope
+    scoped_dept = _effective_dept(current_user, scope_dept)
     if scoped_dept:
         query = query.where(Course.department == scoped_dept)
     courses = db.scalars(query.order_by(Course.is_active.desc(), Course.department, Course.semester, Course.code)).all()
@@ -1853,8 +1870,12 @@ def delete_course(course_id: int, db: Session = Depends(get_db), current_user: U
 
 
 @router.get("/admin/teachers")
-def list_teachers(db: Session = Depends(get_db), current_user: User = Depends(admin_only)):
-    scoped_dept = _dept_for_role(current_user)
+def list_teachers(
+    scope_dept: str | None = Header(default=None, alias="X-Admin-Scope-Dept"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(admin_only),
+):
+    scoped_dept = _effective_dept(current_user, scope_dept)
     query = (
         select(TeacherProfile)
         .join(User, TeacherProfile.user_id == User.id)
@@ -2699,10 +2720,11 @@ def list_students(
     session: str | None = None,
     section: str | None = None,
     q: str | None = None,
+    scope_dept: str | None = Header(default=None, alias="X-Admin-Scope-Dept"),
     db: Session = Depends(get_db),
     current_user: User = Depends(admin_only),
 ):
-    scoped_dept = _dept_for_role(current_user)
+    scoped_dept = _effective_dept(current_user, scope_dept)
     effective_dept = scoped_dept or department
 
     query = select(StudentRoster)

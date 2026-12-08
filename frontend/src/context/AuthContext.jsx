@@ -1,11 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import api, { TOKEN_KEY, errorMessage } from '../lib/api'
+import api, { SUPER_ADMIN_SCOPE_KEY, TOKEN_KEY, errorMessage, getSuperAdminScope } from '../lib/api'
 
 const defaultAuthValue = {
   user: null,
   onboarding: null,
   loading: false,
+  superAdminScope: null,
+  enterDepartmentWorkspace: () => {},
+  exitDepartmentWorkspace: () => {},
   login: async () => {},
   completeFirstLoginSetup: async () => {},
   bootstrapAdmin: async () => {},
@@ -24,9 +27,25 @@ export function AuthProvider({ children }) {
   // For students: which registration steps are done { profile, face, courses, complete }
   const [onboarding, setOnboarding] = useState(null)
   const [loading, setLoading] = useState(() => Boolean(sessionStorage.getItem(TOKEN_KEY)))
+  const [superAdminScope, setSuperAdminScope] = useState(() => getSuperAdminScope())
+
+  const enterDepartmentWorkspace = useCallback((dept, scopeType) => {
+    const next = { dept: String(dept || 'CSE').toUpperCase(), scopeType: scopeType === 'student' ? 'student' : 'system' }
+    sessionStorage.setItem(SUPER_ADMIN_SCOPE_KEY, JSON.stringify(next))
+    setSuperAdminScope(next)
+    queryClient.clear()
+  }, [queryClient])
+
+  const exitDepartmentWorkspace = useCallback(() => {
+    sessionStorage.removeItem(SUPER_ADMIN_SCOPE_KEY)
+    setSuperAdminScope(null)
+    queryClient.clear()
+  }, [queryClient])
 
   const logout = useCallback(() => {
     sessionStorage.removeItem(TOKEN_KEY)
+    sessionStorage.removeItem(SUPER_ADMIN_SCOPE_KEY)
+    setSuperAdminScope(null)
     setUser(null)
     setOnboarding(null)
     queryClient.clear()
@@ -92,7 +111,22 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, onboarding, loading, login, completeFirstLoginSetup, bootstrapAdmin, loginWithGoogle, devLogin, logout, refresh, setOnboarding }}
+      value={{
+        user,
+        onboarding,
+        loading,
+        superAdminScope,
+        enterDepartmentWorkspace,
+        exitDepartmentWorkspace,
+        login,
+        completeFirstLoginSetup,
+        bootstrapAdmin,
+        loginWithGoogle,
+        devLogin,
+        logout,
+        refresh,
+        setOnboarding,
+      }}
     >
       {children}
     </AuthContext.Provider>
