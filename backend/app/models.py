@@ -38,11 +38,14 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(20))  # student | teacher | admin
     picture: Mapped[str | None] = mapped_column(String(500), default=None)
     password_hash: Mapped[str | None] = mapped_column(String(200))  # staff only
+    access_code_hash: Mapped[str | None] = mapped_column(String(200), default=None)  # one-time admin activation code
+    must_set_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now)
 
-    profile: Mapped["StudentProfile | None"] = relationship(back_populates="user", uselist=False)
-    teacher_profile: Mapped["TeacherProfile | None"] = relationship(back_populates="user", uselist=False)
+    profile: Mapped["StudentProfile | None"] = relationship(back_populates="user", uselist=False, foreign_keys="StudentProfile.user_id")
+    teacher_profile: Mapped["TeacherProfile | None"] = relationship(back_populates="user", uselist=False, foreign_keys="TeacherProfile.user_id")
 
 
 class TeacherProfile(Base):
@@ -61,10 +64,12 @@ class TeacherProfile(Base):
     phone: Mapped[str | None] = mapped_column(String(20), default=None)
     website: Mapped[str | None] = mapped_column(String(200), default=None)
     status: Mapped[str] = mapped_column(String(20), default="Active")  # Active | On leave | Pending | Disabled
+    assigned_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
+    assigned_by_label: Mapped[str | None] = mapped_column(String(160), default=None)
     created_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now, onupdate=datetime.now)
 
-    user: Mapped[User] = relationship(back_populates="teacher_profile")
+    user: Mapped[User] = relationship(back_populates="teacher_profile", foreign_keys=[user_id])
 
 
 class PasswordResetToken(Base):
@@ -93,6 +98,8 @@ class StudentRoster(Base):
     photo_data: Mapped[bytes | None] = mapped_column(LargeBinary)
     photo_mime_type: Mapped[str | None] = mapped_column(String(40))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    assigned_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
+    assigned_by_label: Mapped[str | None] = mapped_column(String(160), default=None)
     created_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now, onupdate=datetime.now)
 
@@ -210,6 +217,8 @@ class Course(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     teacher_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     status: Mapped[str] = mapped_column(String(20), default="Active") # "Active" or "Inactive"
+    assigned_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
+    assigned_by_label: Mapped[str | None] = mapped_column(String(160), default=None)
 
     teacher: Mapped["User | None"] = relationship(foreign_keys=[teacher_id])
     teacher_assignments: Mapped[list["CourseTeacher"]] = relationship(
@@ -228,10 +237,12 @@ class CourseTeacher(Base):
     teacher_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     section: Mapped[str] = mapped_column(String(10), default="Both")
     role: Mapped[str | None] = mapped_column(String(40), default="Instructor")
+    assigned_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
+    assigned_by_label: Mapped[str | None] = mapped_column(String(160), default=None)
     created_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now)
 
     course: Mapped["Course"] = relationship(back_populates="teacher_assignments")
-    teacher: Mapped["User"] = relationship()
+    teacher: Mapped["User"] = relationship(foreign_keys=[teacher_id])
 
 
 class CourseStatusLog(Base):
@@ -264,6 +275,8 @@ class CourseRosterAssignment(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
     roster_id: Mapped[int] = mapped_column(ForeignKey("student_roster.id"), index=True)
+    assigned_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
+    assigned_by_label: Mapped[str | None] = mapped_column(String(160), default=None)
 
 
 class ClassSession(Base):
@@ -346,6 +359,8 @@ class DepartmentKiosk(Base):
     status: Mapped[str] = mapped_column(String(30), default="Configured")
     ip_address: Mapped[str | None] = mapped_column(String(50), default=None)
     access_code: Mapped[str | None] = mapped_column(String(100), default=None)
+    system_admin_access_code: Mapped[str | None] = mapped_column(String(100), default=None)
+    student_admin_access_code: Mapped[str | None] = mapped_column(String(100), default=None)
     notes: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now, onupdate=datetime.now)

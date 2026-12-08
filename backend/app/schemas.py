@@ -19,12 +19,14 @@ class DevLoginIn(BaseModel):
 
 class PasswordLoginIn(BaseModel):
     email: EmailStr
-    password: str
+    password: str | None = None
     access_code: str | None = None
 
 
-class SwitchDashboardIn(BaseModel):
-    target_role: str
+class AdminFirstLoginSetupIn(BaseModel):
+    email: EmailStr
+    access_code: str = Field(min_length=4, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
 
 
 class PasswordResetRequestIn(BaseModel):
