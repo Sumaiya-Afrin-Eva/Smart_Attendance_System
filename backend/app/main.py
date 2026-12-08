@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 import shutil
 
@@ -12,9 +13,10 @@ from sqlalchemy import inspect, select
 from .config import settings
 from .database import Base, SessionLocal, engine
 from .models import (
-    AdminSetting, Course, Enrollment, StudentProfile, StudentRoster, StudentSemesterFaceEnrollment, SystemMigration,
+    AdminSetting, Course, Enrollment, StudentProfile, StudentRoster, StudentSemesterFaceEnrollment,
+    SuperAdminTenure, SystemMigration, User,
 )
-from .routers import audit, auth, courses, devices, face, kiosks, routine, students
+from .routers import audit, auth, courses, devices, face, kiosks, routine, students, super_admin
 
 
 def ensure_seed_settings() -> None:
@@ -253,41 +255,64 @@ def ensure_database_schema() -> None:
             # Ensure EEE System Administrator account exists
             eee_admin = conn.exec_driver_sql("SELECT id FROM users WHERE email = 'eee.system.admin@kuet.ac.bd'").fetchone()
             if not eee_admin:
-                conn.exec_driver_sql(f"INSERT INTO users (email, name, role, password_hash, is_active, created_at) VALUES ('eee.system.admin@kuet.ac.bd', 'EEE System Administrator', 'eee_system_admin', '{hash_password('eeesysadmin123')}', 1, CURRENT_TIMESTAMP)")
+                conn.exec_driver_sql(f"INSERT INTO users (email, name, role, password_hash, is_active, must_set_password, created_at) VALUES ('eee.system.admin@kuet.ac.bd', 'EEE System Administrator', 'eee_system_admin', '{hash_password('eeesysadmin123')}', 1, 0, CURRENT_TIMESTAMP)")
             else:
                 conn.exec_driver_sql(f"UPDATE users SET role = 'eee_system_admin', name = 'EEE System Administrator', password_hash = '{hash_password('eeesysadmin123')}' WHERE email = 'eee.system.admin@kuet.ac.bd'")
             
             eeesys = conn.exec_driver_sql("SELECT id FROM users WHERE email = 'eeesysadmin@kuet.ac.bd'").fetchone()
             if not eeesys:
-                conn.exec_driver_sql(f"INSERT INTO users (email, name, role, password_hash, is_active, created_at) VALUES ('eeesysadmin@kuet.ac.bd', 'EEE System Administrator', 'eee_system_admin', '{hash_password('eeesysadmin123')}', 1, CURRENT_TIMESTAMP)")
+                conn.exec_driver_sql(f"INSERT INTO users (email, name, role, password_hash, is_active, must_set_password, created_at) VALUES ('eeesysadmin@kuet.ac.bd', 'EEE System Administrator', 'eee_system_admin', '{hash_password('eeesysadmin123')}', 1, 0, CURRENT_TIMESTAMP)")
             else:
                 conn.exec_driver_sql(f"UPDATE users SET role = 'eee_system_admin', name = 'EEE System Administrator', password_hash = '{hash_password('eeesysadmin123')}' WHERE email = 'eeesysadmin@kuet.ac.bd'")
 
             # Ensure EEE Student Administrator account exists
             eee_std_admin = conn.exec_driver_sql("SELECT id FROM users WHERE email = 'eee.student.admin@kuet.ac.bd'").fetchone()
             if not eee_std_admin:
-                conn.exec_driver_sql(f"INSERT INTO users (email, name, role, password_hash, is_active, created_at) VALUES ('eee.student.admin@kuet.ac.bd', 'EEE Student Administrator', 'eee_admin', '{hash_password('eeestudentadmin123')}', 1, CURRENT_TIMESTAMP)")
+                conn.exec_driver_sql(f"INSERT INTO users (email, name, role, password_hash, is_active, must_set_password, created_at) VALUES ('eee.student.admin@kuet.ac.bd', 'EEE Student Administrator', 'eee_admin', '{hash_password('eeestudentadmin123')}', 1, 0, CURRENT_TIMESTAMP)")
             else:
                 conn.exec_driver_sql(f"UPDATE users SET role = 'eee_admin', name = 'EEE Student Administrator', password_hash = '{hash_password('eeestudentadmin123')}' WHERE email = 'eee.student.admin@kuet.ac.bd'")
 
             eeestd = conn.exec_driver_sql("SELECT id FROM users WHERE email = 'eeestudentadmin@kuet.ac.bd'").fetchone()
             if not eeestd:
-                conn.exec_driver_sql(f"INSERT INTO users (email, name, role, password_hash, is_active, created_at) VALUES ('eeestudentadmin@kuet.ac.bd', 'EEE Student Administrator', 'eee_admin', '{hash_password('eeestudentadmin123')}', 1, CURRENT_TIMESTAMP)")
+                conn.exec_driver_sql(f"INSERT INTO users (email, name, role, password_hash, is_active, must_set_password, created_at) VALUES ('eeestudentadmin@kuet.ac.bd', 'EEE Student Administrator', 'eee_admin', '{hash_password('eeestudentadmin123')}', 1, 0, CURRENT_TIMESTAMP)")
             else:
                 conn.exec_driver_sql(f"UPDATE users SET role = 'eee_admin', name = 'EEE Student Administrator', password_hash = '{hash_password('eeestudentadmin123')}' WHERE email = 'eeestudentadmin@kuet.ac.bd'")
 
-            # Ensure Super Administrator account exists
-            super_admin = conn.exec_driver_sql("SELECT id FROM users WHERE email = 'super.admin@kuet.ac.bd'").fetchone()
-            if not super_admin:
-                conn.exec_driver_sql(f"INSERT INTO users (email, name, role, password_hash, is_active, created_at) VALUES ('super.admin@kuet.ac.bd', 'Super Administrator', 'super_admin', '{hash_password('superadmin123')}', 1, CURRENT_TIMESTAMP)")
-            else:
-                conn.exec_driver_sql(f"UPDATE users SET role = 'super_admin', name = 'Super Administrator', password_hash = '{hash_password('superadmin123')}' WHERE email = 'super.admin@kuet.ac.bd'")
-
-            super_alias = conn.exec_driver_sql("SELECT id FROM users WHERE email = 'superadmin@kuet.ac.bd'").fetchone()
-            if not super_alias:
-                conn.exec_driver_sql(f"INSERT INTO users (email, name, role, password_hash, is_active, created_at) VALUES ('superadmin@kuet.ac.bd', 'Super Administrator', 'super_admin', '{hash_password('superadmin123')}', 1, CURRENT_TIMESTAMP)")
-            else:
-                conn.exec_driver_sql(f"UPDATE users SET role = 'super_admin', name = 'Super Administrator', password_hash = '{hash_password('superadmin123')}' WHERE email = 'superadmin@kuet.ac.bd'")
+            # Keep the existing Super Admin credentials; only create the bootstrap
+            # account when neither legacy spelling exists.
+            super_admin = conn.exec_driver_sql(
+                "SELECT id FROM users WHERE email = 'super.admin@kuet.ac.bd'"
+            ).fetchone()
+            super_alias = conn.exec_driver_sql(
+                "SELECT id FROM users WHERE email = 'superadmin@kuet.ac.bd'"
+            ).fetchone()
+            if not super_admin and super_alias:
+                conn.exec_driver_sql(
+                    "UPDATE users SET email = 'super.admin@kuet.ac.bd', "
+                    "role = 'super_admin', name = 'Super Administrator' WHERE id = ?",
+                    (super_alias[0],),
+                )
+                super_admin = super_alias
+                super_alias = None
+            elif not super_admin:
+                conn.exec_driver_sql(
+                    "INSERT INTO users (email, name, role, password_hash, is_active, must_set_password, created_at) "
+                    "VALUES (?, ?, ?, ?, 1, 0, CURRENT_TIMESTAMP)",
+                    (
+                        "super.admin@kuet.ac.bd",
+                        "Super Administrator",
+                        "super_admin",
+                        hash_password("superadmin123"),
+                    ),
+                )
+                super_admin = conn.exec_driver_sql(
+                    "SELECT id FROM users WHERE email = 'super.admin@kuet.ac.bd'"
+                ).fetchone()
+            if super_admin and super_alias and super_alias[0] != super_admin[0]:
+                conn.exec_driver_sql(
+                    "UPDATE users SET role = 'former_super_admin', is_active = 0 WHERE id = ?",
+                    (super_alias[0],),
+                )
 
         # Drop legacy teacher columns from users table so users only holds account fields
         teacher_cols_to_drop = [
@@ -383,6 +408,39 @@ def ensure_database_schema() -> None:
 
     migrate_course_code_uniqueness()
     sync_course_teachers_from_routine()
+
+
+def migrate_super_admin_tenure() -> None:
+    """Canonicalize legacy Super Admin aliases and record the initial appointment."""
+    with SessionLocal() as db:
+        migration_name = "super-admin-tenure-v1"
+        if db.get(SystemMigration, migration_name):
+            return
+
+        user = db.scalar(select(User).where(User.email == "super.admin@kuet.ac.bd"))
+        legacy_alias = db.scalar(select(User).where(User.email == "superadmin@kuet.ac.bd"))
+        if user is None and legacy_alias is not None:
+            legacy_alias.email = "super.admin@kuet.ac.bd"
+            legacy_alias.role = "super_admin"
+            legacy_alias.name = "Super Administrator"
+            user = legacy_alias
+        elif user is not None and legacy_alias is not None and legacy_alias.id != user.id:
+            legacy_alias.role = "former_super_admin"
+            legacy_alias.is_active = False
+        if user is None:
+            return
+
+        existing_term = db.scalar(
+            select(SuperAdminTenure.id).where(SuperAdminTenure.user_id == user.id).limit(1)
+        )
+        if existing_term is None:
+            starts_at = user.created_at or datetime.now(timezone.utc).replace(tzinfo=None)
+            if starts_at.tzinfo is not None:
+                starts_at = starts_at.astimezone(timezone.utc).replace(tzinfo=None)
+            db.add(SuperAdminTenure(user_id=user.id, starts_at=starts_at))
+
+        db.add(SystemMigration(name=migration_name))
+        db.commit()
 
 
 def sync_course_teachers_from_routine() -> None:
@@ -669,6 +727,7 @@ def migrate_student_pictures_to_departments() -> None:
 Base.metadata.create_all(bind=engine)
 migrate_student_device_binding()
 ensure_database_schema()
+migrate_super_admin_tenure()
 backfill_legacy_semester_face_enrollments()
 migrate_student_pictures_to_departments()
 settings.storage_dir.mkdir(parents=True, exist_ok=True)
@@ -740,6 +799,7 @@ app.include_router(students.router)
 app.include_router(face.router)
 app.include_router(kiosks.router)
 app.include_router(audit.router)
+app.include_router(super_admin.router)
 
 
 @app.get("/api/health")

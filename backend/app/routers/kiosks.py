@@ -1,12 +1,12 @@
 import re
 import secrets
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select, delete
 from sqlalchemy.orm import Session
 
-from ..audit import record_audit
+from ..audit import build_field_changes, record_audit
 from ..database import get_db
 from ..models import DepartmentKiosk, User
 from ..security import get_current_user, require_role, hash_password
@@ -283,6 +283,7 @@ class UpdateDepartmentAdminIn(BaseModel):
 def update_department_admin(
     dept_code: str,
     body: UpdateDepartmentAdminIn,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(super_admin_only),
 ):
@@ -313,6 +314,16 @@ def update_department_admin(
         admin_user = db.scalar(select(User).where(User.email == old_email))
     if not admin_user:
         admin_user = db.scalar(select(User).where(User.role == target_role))
+
+    account_created = admin_user is None
+    before = {
+        "name": admin_user.name if admin_user else None,
+        "email": admin_user.email if admin_user else old_email or None,
+        "department": admin_user.admin_department if admin_user else None,
+        "designation": admin_user.admin_designation if admin_user else None,
+        "role": admin_user.role if admin_user else None,
+        "is_active": admin_user.is_active if admin_user else None,
+    }
 
     # Prevent email collision with a different user
     conflict = db.scalar(select(User).where(User.email == new_email))
@@ -355,6 +366,8 @@ def update_department_admin(
             admin_user.access_code_hash = hash_password(issued_code)
             admin_user.must_set_password = True
 
+    db.flush()
+
     if is_system:
         kiosk.system_admin_email = new_email
         if should_reset:
@@ -363,6 +376,45 @@ def update_department_admin(
         kiosk.student_admin_email = new_email
         if should_reset:
             kiosk.student_admin_access_code = issued_code
+
+    role_label = "System Admin" if is_system else "Student Admin"
+    audit_entry = record_audit(
+        db,
+        action="update_department_admin",
+        action_category="update",
+        entity_type="administrator",
+        entity_id=admin_user.id,
+        target_label=f"{clean_dept} {role_label} ({new_email})",
+        actor=user,
+        department=clean_dept,
+        summary=f"Updated {clean_dept} {role_label} account from {old_email or 'unassigned'} to {new_email}",
+        details=build_field_changes(
+            before,
+            {
+                "name": admin_user.name,
+                "email": admin_user.email,
+                "department": admin_user.admin_department,
+                "designation": admin_user.admin_designation,
+                "role": admin_user.role,
+                "is_active": admin_user.is_active,
+            },
+            labels={"role": "Administrator Role"},
+            extra={
+                "department_code": clean_dept,
+                "department_name": kiosk.dept_name,
+                "admin_type": "system" if is_system else "student",
+                "activation_reset": should_reset,
+                "new_account_created": account_created,
+            },
+        ),
+        request=request,
+    )
+    if audit_entry is None:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "The administrator update could not be recorded in the audit log; no changes were saved.",
+        )
 
     db.commit()
     db.refresh(kiosk)

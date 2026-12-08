@@ -1,3 +1,6 @@
+import json
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
@@ -13,15 +16,23 @@ def setup_db():
     db = SessionLocal()
     try:
         # Ensure super admin exists
-        sa = db.query(models.User).filter(models.User.email == "superadmin@kuet.ac.bd").first()
+        sa = db.query(models.User).filter(models.User.email == "super.admin@kuet.ac.bd").first()
         if not sa:
             sa = models.User(
-                email="superadmin@kuet.ac.bd",
+                email="super.admin@kuet.ac.bd",
                 password_hash=hash_password("super123"),
                 role="super_admin",
                 name="Super Administrator"
             )
             db.add(sa)
+            db.commit()
+        if not db.query(models.SuperAdminTenure).filter_by(user_id=sa.id).first():
+            db.add(
+                models.SuperAdminTenure(
+                    user_id=sa.id,
+                    starts_at=datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=1),
+                )
+            )
             db.commit()
 
         # Ensure CSE sys admin exists
@@ -49,7 +60,7 @@ def get_auth_headers_for_user(email: str):
         db.close()
 
 def test_get_kiosks_seeds_defaults():
-    headers = get_auth_headers_for_user("superadmin@kuet.ac.bd")
+    headers = get_auth_headers_for_user("super.admin@kuet.ac.bd")
     resp = client.get("/api/admin/kiosks", headers=headers)
     assert resp.status_code == 200
     data = resp.json()
@@ -59,7 +70,7 @@ def test_get_kiosks_seeds_defaults():
     assert "EEE" in codes
 
 def test_create_custom_kiosk_and_login():
-    headers = get_auth_headers_for_user("superadmin@kuet.ac.bd")
+    headers = get_auth_headers_for_user("super.admin@kuet.ac.bd")
     payload = {
         "dept_name": "Civil Engineering",
         "dept_code": "CE",
@@ -136,7 +147,7 @@ def test_data_isolation_between_departments():
     assert "CE 1101" not in cse_codes, "CE course leaked to CSE admin!"
 
 def test_delete_kiosk_and_guard_defaults():
-    headers = get_auth_headers_for_user("superadmin@kuet.ac.bd")
+    headers = get_auth_headers_for_user("super.admin@kuet.ac.bd")
 
     # Guard CSE from deletion
     del_cse = client.delete("/api/admin/kiosks/CSE", headers=headers)
@@ -157,3 +168,66 @@ def test_delete_kiosk_and_guard_defaults():
         "access_code": "ceadmin123"
     })
     assert login_after_del.status_code == 401
+
+
+def test_edit_department_admin_is_recorded_in_audit_log():
+    headers = get_auth_headers_for_user("super.admin@kuet.ac.bd")
+    client.delete("/api/admin/kiosks/AT", headers=headers)
+    create_resp = client.post("/api/admin/kiosks", headers=headers, json={
+        "dept_code": "AT",
+        "dept_name": "Audit Test Department",
+        "location": "Test Building",
+        "system_admin_email": "at.sysadmin@kuet.ac.bd",
+        "system_admin_name": "Original System Admin",
+        "system_admin_dept": "AT",
+        "student_admin_email": "at.studentadmin@kuet.ac.bd",
+        "student_admin_name": "Original Student Admin",
+        "student_admin_dept": "AT",
+    })
+    assert create_resp.status_code == 201, create_resp.text
+
+    update_resp = client.put("/api/admin/kiosks/AT/admin", headers=headers, json={
+        "admin_type": "system",
+        "name": "Updated System Admin",
+        "department": "AT",
+        "designation": "Associate Professor",
+        "email": "at.sysadmin.updated@kuet.ac.bd",
+        "access_code": "one-time-audit-test",
+        "reset_access_code": True,
+    })
+    assert update_resp.status_code == 200, update_resp.text
+
+    db = SessionLocal()
+    try:
+        audit = (
+            db.query(models.AuditLog)
+            .filter_by(action="update_department_admin", entity_type="administrator")
+            .order_by(models.AuditLog.id.desc())
+            .first()
+        )
+        assert audit is not None
+        assert audit.actor_email == "super.admin@kuet.ac.bd"
+        assert audit.actor_role == "super_admin"
+        assert audit.department == "AT"
+        assert "at.sysadmin@kuet.ac.bd" in audit.summary
+        assert "at.sysadmin.updated@kuet.ac.bd" in audit.summary
+
+        details = json.loads(audit.details)
+        changed_fields = {change["field"]: change for change in details["changes"]}
+        assert changed_fields["email"]["previous"] == "at.sysadmin@kuet.ac.bd"
+        assert changed_fields["email"]["updated"] == "at.sysadmin.updated@kuet.ac.bd"
+        assert changed_fields["name"]["updated"] == "Updated System Admin"
+        assert details["department_code"] == "AT"
+        assert details["admin_type"] == "system"
+        assert details["activation_reset"] is True
+        assert "one-time-audit-test" not in audit.details
+
+        audit_resp = client.get(
+            "/api/admin/audit-logs?action=update_department_admin&entity_type=administrator",
+            headers=headers,
+        )
+        assert audit_resp.status_code == 200, audit_resp.text
+        assert any(row["id"] == audit.id for row in audit_resp.json()["items"])
+    finally:
+        db.close()
+        client.delete("/api/admin/kiosks/AT", headers=headers)

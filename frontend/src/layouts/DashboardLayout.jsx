@@ -52,6 +52,7 @@ export const NAV = {
   ],
   super_admin: [
     { to: '/admin/super-admin', label: 'Super Admin Dashboard', icon: LayoutDashboard, end: true },
+    { to: '/admin/super-admin-tenures', label: 'Super Admin History', icon: Clock },
     { to: '/admin/kiosks', label: 'Kiosk & Admin Setup', icon: Scan },
     { to: '/admin/audit-logs', label: 'Audit Log', icon: ScrollText },
     { to: '/admin/settings', label: 'System Settings', icon: Settings },

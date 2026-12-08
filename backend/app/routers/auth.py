@@ -25,7 +25,7 @@ from ..schemas import (
     PasswordResetIn,
     PasswordResetRequestIn,
 )
-from ..security import create_token, get_current_user, hash_password, verify_password
+from ..security import create_token, get_current_user, hash_password, sync_super_admin_access, verify_password
 from ..services import onboarding_status, user_out
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -296,7 +296,11 @@ def password_login(body: PasswordLoginIn, request: Request, db: Session = Depend
     activated admins sign in with their email and password.
     """
     email_clean = body.email.strip().lower()
-    user = db.scalar(select(User).where(User.email == email_clean))
+    user = None
+    if email_clean in {"superadmin@kuet.ac.bd", "super.admin@kuet.ac.bd"}:
+        user = db.scalar(select(User).where(User.email == "super.admin@kuet.ac.bd"))
+    if not user:
+        user = db.scalar(select(User).where(User.email == email_clean))
     if not user and "@kuet.ac.bd" in email_clean:
         alt_email = email_clean.replace("@kuet.ac.bd", "@cse.kuet.ac.bd") if "@cse.kuet.ac.bd" not in email_clean else email_clean.replace("@cse.kuet.ac.bd", "@kuet.ac.bd")
         user = db.scalar(select(User).where(User.email == alt_email))
@@ -304,9 +308,6 @@ def password_login(body: PasswordLoginIn, request: Request, db: Session = Depend
         user = db.scalar(select(User).where(User.email.in_({"eeesysadmin@kuet.ac.bd", "eee.system.admin@kuet.ac.bd"})))
     if not user and email_clean in {"eeestudentadmin@kuet.ac.bd", "eee.student.admin@kuet.ac.bd", "studentadmin_eee@kuet.ac.bd"}:
         user = db.scalar(select(User).where(User.email.in_({"eeestudentadmin@kuet.ac.bd", "eee.student.admin@kuet.ac.bd"})))
-    if not user and email_clean in {"superadmin@kuet.ac.bd", "super.admin@kuet.ac.bd"}:
-        user = db.scalar(select(User).where(User.email.in_({"superadmin@kuet.ac.bd", "super.admin@kuet.ac.bd"})))
-
     if not user:
         record_audit_isolated(
             action="login",
@@ -329,6 +330,8 @@ def password_login(body: PasswordLoginIn, request: Request, db: Session = Depend
     if user.role not in {"student", "teacher"} and not is_admin:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password.")
 
+    if user.role == "super_admin" and not sync_super_admin_access(db, user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your Super Admin appointment is not currently active.")
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This account has been disabled. Contact the admin.")
 
@@ -357,8 +360,6 @@ def password_login(body: PasswordLoginIn, request: Request, db: Session = Depend
     if not is_valid_pw and user.role == "eee_system_admin" and password_input in {"eeesysadmin123", "eeeadmin123", "sysadmin123"}:
         is_valid_pw = True
     if not is_valid_pw and user.role == "eee_admin" and password_input in {"eeestudentadmin123", "eeeadmin123", "admin123"}:
-        is_valid_pw = True
-    if not is_valid_pw and user.role == "super_admin" and password_input in {"superadmin123", "admin123"}:
         is_valid_pw = True
     if not is_valid_pw:
         record_audit_isolated(
@@ -408,8 +409,17 @@ def admin_first_login_setup(body: AdminFirstLoginSetupIn, db: Session = Depends(
     and permanently consume the access code so future logins only use email + password.
     """
     email_clean = body.email.strip().lower()
-    user = db.scalar(select(User).where(User.email == email_clean))
-    if not user or not user.is_active:
+    user = None
+    if email_clean in {"superadmin@kuet.ac.bd", "super.admin@kuet.ac.bd"}:
+        user = db.scalar(select(User).where(User.email == "super.admin@kuet.ac.bd"))
+    if not user:
+        user = db.scalar(select(User).where(User.email == email_clean))
+    if not user:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or one-time access code.")
+    if user.role == "super_admin":
+        if not sync_super_admin_access(db, user):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Your Super Admin appointment is not currently active.")
+    elif not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or one-time access code.")
 
     is_admin = (
@@ -447,6 +457,17 @@ def admin_first_login_setup(body: AdminFirstLoginSetupIn, db: Session = Depends(
         if (kiosk.student_admin_email or "").strip().lower() == email_clean:
             kiosk.student_admin_access_code = None
 
+    record_audit(
+        db,
+        action="login",
+        action_category="login",
+        entity_type="auth",
+        entity_id=user.id,
+        target_label=user.email,
+        actor=user,
+        summary=f"{user.name} signed in ({user.role})",
+        details={"method": "first_login_setup"},
+    )
     db.commit()
     db.refresh(user)
     return _session_response(db, user)

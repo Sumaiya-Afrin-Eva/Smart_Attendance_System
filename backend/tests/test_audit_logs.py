@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from app.database import Base, SessionLocal, engine
 from app.main import app, ensure_seed_settings
-from app.models import AuditLog, ClassRoutine, Course, StudentProfile, StudentRoster, TeacherProfile, User
+from app.models import AuditLog, ClassRoutine, Course, StudentProfile, StudentRoster, SuperAdminTenure, TeacherProfile, User
 from app.security import create_token, hash_password
 
 
@@ -58,6 +58,12 @@ def _reset_audit_db():
         )
         db.add_all([super_admin, cse_sys, cse_std_admin, eee_sys, teacher, student])
         db.flush()
+        db.add(
+            SuperAdminTenure(
+                user_id=super_admin.id,
+                starts_at=datetime.now() - timedelta(days=1),
+            )
+        )
 
         db.add(
             TeacherProfile(

@@ -159,6 +159,18 @@ class SystemMigration(Base):
     applied_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now)
 
 
+class SuperAdminTenure(Base):
+    __tablename__ = "super_admin_tenures"
+    __table_args__ = (Index("ix_super_admin_tenures_user_start", "user_id", "starts_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    starts_at: Mapped[datetime] = mapped_column(ISODateTime(), index=True)
+    ends_at: Mapped[datetime | None] = mapped_column(ISODateTime(), default=None, index=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
+    created_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now)
+
+
 class ConsumedAttendanceQr(Base):
     __tablename__ = "consumed_attendance_qr"
 

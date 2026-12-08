@@ -3,6 +3,8 @@ import {
   Scan,
   Plus,
   Search,
+  ChevronDown,
+  RefreshCw,
   Building2,
   Shield,
   GraduationCap,
@@ -31,6 +33,8 @@ export default function KioskManagement() {
   const navigate = useNavigate()
   const [kiosks, setKiosks] = useState([])
   const [teachersList, setTeachersList] = useState([])
+  const [teacherSearch, setTeacherSearch] = useState({ system: '', student: '' })
+  const [teacherDropdownOpen, setTeacherDropdownOpen] = useState({ system: false, student: false })
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [notice, setNotice] = useState('')
@@ -63,6 +67,131 @@ export default function KioskManagement() {
     notes: '',
   }
   const [form, setForm] = useState(initialForm)
+
+  const filterTeachers = (query) => {
+    const searchTerm = query.trim().toLowerCase()
+    return searchTerm
+      ? teachersList.filter((teacher) =>
+        [teacher.name, teacher.department, teacher.designation, teacher.email]
+          .filter(Boolean)
+          .some((value) => value.toLowerCase().includes(searchTerm))
+      )
+      : teachersList
+  }
+
+  const resetAdminFields = (adminType) => {
+    const searchType = adminType === 'system_admin' ? 'system' : 'student'
+    setForm((current) => ({
+      ...current,
+      [`${adminType}_name`]: '',
+      [`${adminType}_dept`]: '',
+      [`${adminType}_designation`]: '',
+      [`${adminType}_email`]: '',
+      [`${adminType}_access_code`]: '',
+    }))
+    setTeacherSearch((current) => ({ ...current, [searchType]: '' }))
+    setTeacherDropdownOpen((current) => ({ ...current, [searchType]: false }))
+  }
+
+  const renderTeacherPicker = (type, selectedName, onSelect) => {
+    const isOpen = teacherDropdownOpen[type]
+    const selectedTeacher = teachersList.find((teacher) => teacher.name === selectedName)
+    const options = filterTeachers(teacherSearch[type])
+    const listId = `${type}-admin-teacher-options`
+
+    return (
+      <>
+        <div className="relative">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+          <input
+            type="text"
+            role="combobox"
+            aria-label={`Search ${type} administrator teachers`}
+            aria-autocomplete="list"
+            aria-controls={listId}
+            aria-expanded={isOpen}
+            aria-haspopup="listbox"
+            autoComplete="off"
+            placeholder="Search teachers..."
+            value={isOpen ? teacherSearch[type] : selectedTeacher?.name || selectedName || ''}
+            onFocus={() => {
+              setTeacherSearch((current) => ({ ...current, [type]: '' }))
+              setTeacherDropdownOpen((current) => ({ ...current, [type]: true }))
+            }}
+            onBlur={() => setTeacherDropdownOpen((current) => ({ ...current, [type]: false }))}
+            onChange={(e) => {
+              setTeacherSearch((current) => ({ ...current, [type]: e.target.value }))
+              setTeacherDropdownOpen((current) => ({ ...current, [type]: true }))
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setTeacherDropdownOpen((current) => ({ ...current, [type]: false }))
+              } else if (e.key === 'Enter' && teacherSearch[type].trim()) {
+                e.preventDefault()
+                const exactMatch = teachersList.find(
+                  (teacher) => teacher.name.toLowerCase() === teacherSearch[type].trim().toLowerCase()
+                )
+                onSelect(exactMatch || null, exactMatch ? undefined : teacherSearch[type].trim())
+                setTeacherSearch((current) => ({ ...current, [type]: '' }))
+                setTeacherDropdownOpen((current) => ({ ...current, [type]: false }))
+              }
+            }}
+            className="w-full rounded-xl border border-stone-200 bg-white py-2 pl-9 pr-9 text-stone-800 outline-none focus:border-emerald-500"
+          />
+          <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-stone-400" />
+          {isOpen && (
+            <div
+              id={listId}
+              role="listbox"
+              className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-stone-200 bg-white py-1 shadow-lg"
+            >
+              {options.length === 0 && (
+                <p className="px-3 py-2 text-sm text-stone-500">No matching teachers.</p>
+              )}
+              {options.map((teacher) => (
+                <button
+                  key={teacher.id}
+                  type="button"
+                  role="option"
+                  aria-selected={teacher.name === selectedName}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onSelect(teacher)
+                    setTeacherSearch((current) => ({ ...current, [type]: '' }))
+                    setTeacherDropdownOpen((current) => ({ ...current, [type]: false }))
+                  }}
+                  className="block w-full px-3 py-2 text-left text-sm text-stone-800 hover:bg-emerald-50"
+                >
+                  <span className="block font-medium">{teacher.name}</span>
+                  {(teacher.department || teacher.designation) && (
+                    <span className="block text-xs text-stone-500">
+                      {[teacher.department, teacher.designation].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
+                </button>
+              ))}
+              <button
+                type="button"
+                role="option"
+                aria-selected={!selectedTeacher}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onSelect(null, teacherSearch[type].trim() || (selectedTeacher ? '' : selectedName))
+                  setTeacherSearch((current) => ({ ...current, [type]: '' }))
+                  setTeacherDropdownOpen((current) => ({ ...current, [type]: false }))
+                }}
+                className="block w-full border-t border-stone-100 px-3 py-2 text-left text-sm text-stone-600 hover:bg-stone-50"
+              >
+                {teacherSearch[type].trim()
+                  ? `Use "${teacherSearch[type].trim()}" as a custom name`
+                  : 'Use a custom name'}
+              </button>
+            </div>
+          )}
+        </div>
+      </>
+    )
+  }
 
   const fetchKiosks = async () => {
     try {
@@ -209,6 +338,8 @@ export default function KioskManagement() {
           <button
             onClick={() => {
               setForm(initialForm)
+              setTeacherSearch({ system: '', student: '' })
+              setTeacherDropdownOpen({ system: false, student: false })
               setShowModal(true)
             }}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white shadow-2xs transition hover:bg-emerald-900 focus:ring-2 focus:ring-emerald-700/20 cursor-pointer self-start sm:self-auto shrink-0"
@@ -616,48 +747,36 @@ export default function KioskManagement() {
 
               {/* System Admin Account Details */}
               <div className="space-y-3 rounded-2xl border border-purple-200/60 bg-purple-50/20 p-4">
-                <p className="font-bold text-purple-950 text-sm flex items-center gap-1.5">
-                  <Shield size={16} className="text-purple-700" />
-                  System Administrator Account (Email + One-Time Access Code)
-                </p>
+                <div className="flex items-center justify-between gap-3">
+                  <p className="font-bold text-purple-950 text-sm flex items-center gap-1.5">
+                    <Shield size={16} className="text-purple-700" />
+                    System Administrator Account (Email + One-Time Access Code)
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => resetAdminFields('system_admin')}
+                    aria-label="Reset system administrator fields"
+                    title="Clear system administrator fields"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-purple-800 hover:bg-purple-50"
+                  >
+                    <RefreshCw size={13} />
+                    Reset fields
+                  </button>
+                </div>
 
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
                     <label className="block font-semibold text-stone-700 mb-1">Admin Name (Select Teacher)</label>
-                    <select
-                      value={teachersList.some((t) => t.name === form.system_admin_name) ? form.system_admin_name : '__custom__'}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        if (val === '__custom__') {
-                          setForm({ ...form, system_admin_name: '' })
-                        } else {
-                          const found = teachersList.find((t) => t.name === val)
-                          setForm({
-                            ...form,
-                            system_admin_name: found?.name || val,
-                            system_admin_dept: found?.department || form.system_admin_dept || form.dept_code,
-                            system_admin_designation: found?.designation || form.system_admin_designation,
-                          })
+                    {renderTeacherPicker('system', form.system_admin_name, (teacher, customName) => {
+                      setForm((current) => teacher
+                        ? {
+                          ...current,
+                          system_admin_name: teacher.name,
+                          system_admin_dept: teacher.department || current.system_admin_dept || current.dept_code,
+                          system_admin_designation: teacher.designation || current.system_admin_designation,
                         }
-                      }}
-                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-800 outline-none focus:border-emerald-500"
-                    >
-                      <option value="__custom__">-- Custom / Type Name --</option>
-                      {teachersList.map((t) => (
-                        <option key={`sys-t-${t.id}`} value={t.name}>
-                          {t.name}{t.department ? ` (${t.department}${t.designation ? ` · ${t.designation}` : ''})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                    {!teachersList.some((t) => t.name === form.system_admin_name) && (
-                      <input
-                        type="text"
-                        placeholder="Or type custom name..."
-                        value={form.system_admin_name}
-                        onChange={(e) => setForm({ ...form, system_admin_name: e.target.value })}
-                        className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-stone-800 outline-none focus:border-emerald-500"
-                      />
-                    )}
+                        : { ...current, system_admin_name: customName ?? '' })
+                    })}
                   </div>
 
                   <div>
@@ -715,48 +834,36 @@ export default function KioskManagement() {
 
               {/* Student Admin Account Details */}
               <div className="space-y-3 rounded-2xl border border-sky-200/60 bg-sky-50/20 p-4">
-                <p className="font-bold text-sky-950 text-sm flex items-center gap-1.5">
-                  <GraduationCap size={16} className="text-sky-700" />
-                  Student Administrator Account (Email + One-Time Access Code)
-                </p>
+                <div className="flex items-center justify-between gap-3">
+                  <p className="font-bold text-sky-950 text-sm flex items-center gap-1.5">
+                    <GraduationCap size={16} className="text-sky-700" />
+                    Student Administrator Account (Email + One-Time Access Code)
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => resetAdminFields('student_admin')}
+                    aria-label="Reset student administrator fields"
+                    title="Clear student administrator fields"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50"
+                  >
+                    <RefreshCw size={13} />
+                    Reset fields
+                  </button>
+                </div>
 
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
                     <label className="block font-semibold text-stone-700 mb-1">Admin Name (Select Teacher)</label>
-                    <select
-                      value={teachersList.some((t) => t.name === form.student_admin_name) ? form.student_admin_name : '__custom__'}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        if (val === '__custom__') {
-                          setForm({ ...form, student_admin_name: '' })
-                        } else {
-                          const found = teachersList.find((t) => t.name === val)
-                          setForm({
-                            ...form,
-                            student_admin_name: found?.name || val,
-                            student_admin_dept: found?.department || form.student_admin_dept || form.dept_code,
-                            student_admin_designation: found?.designation || form.student_admin_designation,
-                          })
+                    {renderTeacherPicker('student', form.student_admin_name, (teacher, customName) => {
+                      setForm((current) => teacher
+                        ? {
+                          ...current,
+                          student_admin_name: teacher.name,
+                          student_admin_dept: teacher.department || current.student_admin_dept || current.dept_code,
+                          student_admin_designation: teacher.designation || current.student_admin_designation,
                         }
-                      }}
-                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-800 outline-none focus:border-emerald-500"
-                    >
-                      <option value="__custom__">-- Custom / Type Name --</option>
-                      {teachersList.map((t) => (
-                        <option key={`std-t-${t.id}`} value={t.name}>
-                          {t.name}{t.department ? ` (${t.department}${t.designation ? ` · ${t.designation}` : ''})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                    {!teachersList.some((t) => t.name === form.student_admin_name) && (
-                      <input
-                        type="text"
-                        placeholder="Or type custom name..."
-                        value={form.student_admin_name}
-                        onChange={(e) => setForm({ ...form, student_admin_name: e.target.value })}
-                        className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-stone-800 outline-none focus:border-emerald-500"
-                      />
-                    )}
+                        : { ...current, student_admin_name: customName ?? '' })
+                    })}
                   </div>
 
                   <div>
