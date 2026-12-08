@@ -30,6 +30,7 @@ export default function KioskManagement() {
   const { enterDepartmentWorkspace } = useAuth()
   const navigate = useNavigate()
   const [kiosks, setKiosks] = useState([])
+  const [teachersList, setTeachersList] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [notice, setNotice] = useState('')
@@ -50,9 +51,13 @@ export default function KioskManagement() {
     dept_code: '',
     location: '',
     system_admin_name: '',
+    system_admin_dept: '',
+    system_admin_designation: '',
     system_admin_email: '',
     system_admin_access_code: '',
     student_admin_name: '',
+    student_admin_dept: '',
+    student_admin_designation: '',
     student_admin_email: '',
     student_admin_access_code: '',
     notes: '',
@@ -62,8 +67,12 @@ export default function KioskManagement() {
   const fetchKiosks = async () => {
     try {
       setLoading(true)
-      const { data } = await api.get('/admin/kiosks')
-      setKiosks(data || [])
+      const [kiosksRes, teachersRes] = await Promise.all([
+        api.get('/admin/kiosks'),
+        api.get('/admin/teachers').catch(() => ({ data: [] })),
+      ])
+      setKiosks(kiosksRes.data || [])
+      setTeachersList(Array.isArray(teachersRes.data) ? teachersRes.data : [])
     } catch (err) {
       setNotice(errorMessage(err, 'Failed to fetch department kiosks.'))
       setNoticeType('error')
@@ -103,9 +112,13 @@ export default function KioskManagement() {
         location: form.location.trim() || undefined,
         system_admin_email: form.system_admin_email.trim(),
         system_admin_name: form.system_admin_name.trim() || undefined,
+        system_admin_dept: form.system_admin_dept.trim() || undefined,
+        system_admin_designation: form.system_admin_designation.trim() || undefined,
         system_admin_access_code: form.system_admin_access_code.trim() || undefined,
         student_admin_email: form.student_admin_email.trim(),
         student_admin_name: form.student_admin_name.trim() || undefined,
+        student_admin_dept: form.student_admin_dept.trim() || undefined,
+        student_admin_designation: form.student_admin_designation.trim() || undefined,
         student_admin_access_code: form.student_admin_access_code.trim() || undefined,
         notes: form.notes.trim() || undefined,
       }
@@ -610,16 +623,67 @@ export default function KioskManagement() {
 
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
-                    <label className="block font-semibold text-stone-700 mb-1">Full Name</label>
+                    <label className="block font-semibold text-stone-700 mb-1">Admin Name (Select Teacher)</label>
+                    <select
+                      value={teachersList.some((t) => t.name === form.system_admin_name) ? form.system_admin_name : '__custom__'}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        if (val === '__custom__') {
+                          setForm({ ...form, system_admin_name: '' })
+                        } else {
+                          const found = teachersList.find((t) => t.name === val)
+                          setForm({
+                            ...form,
+                            system_admin_name: found?.name || val,
+                            system_admin_dept: found?.department || form.system_admin_dept || form.dept_code,
+                            system_admin_designation: found?.designation || form.system_admin_designation,
+                          })
+                        }
+                      }}
+                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-800 outline-none focus:border-emerald-500"
+                    >
+                      <option value="__custom__">-- Custom / Type Name --</option>
+                      {teachersList.map((t) => (
+                        <option key={`sys-t-${t.id}`} value={t.name}>
+                          {t.name}{t.department ? ` (${t.department}${t.designation ? ` · ${t.designation}` : ''})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {!teachersList.some((t) => t.name === form.system_admin_name) && (
+                      <input
+                        type="text"
+                        placeholder="Or type custom name..."
+                        value={form.system_admin_name}
+                        onChange={(e) => setForm({ ...form, system_admin_name: e.target.value })}
+                        className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-stone-800 outline-none focus:border-emerald-500"
+                      />
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-stone-700 mb-1">Department</label>
                     <input
                       type="text"
-                      placeholder="e.g. ME System Admin"
-                      value={form.system_admin_name}
-                      onChange={(e) => setForm({ ...form, system_admin_name: e.target.value })}
+                      placeholder="e.g. CSE"
+                      value={form.system_admin_dept}
+                      onChange={(e) => setForm({ ...form, system_admin_dept: e.target.value })}
                       className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-800 outline-none focus:border-emerald-500"
                     />
                   </div>
 
+                  <div>
+                    <label className="block font-semibold text-stone-700 mb-1">Designation</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Professor, Lecturer"
+                      value={form.system_admin_designation}
+                      onChange={(e) => setForm({ ...form, system_admin_designation: e.target.value })}
+                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-800 outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className="block font-semibold text-stone-700 mb-1">
                       Login Email <span className="text-rose-500">*</span>
@@ -658,16 +722,67 @@ export default function KioskManagement() {
 
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
-                    <label className="block font-semibold text-stone-700 mb-1">Full Name</label>
+                    <label className="block font-semibold text-stone-700 mb-1">Admin Name (Select Teacher)</label>
+                    <select
+                      value={teachersList.some((t) => t.name === form.student_admin_name) ? form.student_admin_name : '__custom__'}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        if (val === '__custom__') {
+                          setForm({ ...form, student_admin_name: '' })
+                        } else {
+                          const found = teachersList.find((t) => t.name === val)
+                          setForm({
+                            ...form,
+                            student_admin_name: found?.name || val,
+                            student_admin_dept: found?.department || form.student_admin_dept || form.dept_code,
+                            student_admin_designation: found?.designation || form.student_admin_designation,
+                          })
+                        }
+                      }}
+                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-800 outline-none focus:border-emerald-500"
+                    >
+                      <option value="__custom__">-- Custom / Type Name --</option>
+                      {teachersList.map((t) => (
+                        <option key={`std-t-${t.id}`} value={t.name}>
+                          {t.name}{t.department ? ` (${t.department}${t.designation ? ` · ${t.designation}` : ''})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {!teachersList.some((t) => t.name === form.student_admin_name) && (
+                      <input
+                        type="text"
+                        placeholder="Or type custom name..."
+                        value={form.student_admin_name}
+                        onChange={(e) => setForm({ ...form, student_admin_name: e.target.value })}
+                        className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-stone-800 outline-none focus:border-emerald-500"
+                      />
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-stone-700 mb-1">Department</label>
                     <input
                       type="text"
-                      placeholder="e.g. ME Student Admin"
-                      value={form.student_admin_name}
-                      onChange={(e) => setForm({ ...form, student_admin_name: e.target.value })}
+                      placeholder="e.g. CSE"
+                      value={form.student_admin_dept}
+                      onChange={(e) => setForm({ ...form, student_admin_dept: e.target.value })}
                       className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-800 outline-none focus:border-emerald-500"
                     />
                   </div>
 
+                  <div>
+                    <label className="block font-semibold text-stone-700 mb-1">Designation</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Professor, Lecturer"
+                      value={form.student_admin_designation}
+                      onChange={(e) => setForm({ ...form, student_admin_designation: e.target.value })}
+                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-800 outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className="block font-semibold text-stone-700 mb-1">
                       Login Email <span className="text-rose-500">*</span>
