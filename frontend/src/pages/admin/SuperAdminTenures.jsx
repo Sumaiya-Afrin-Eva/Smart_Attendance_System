@@ -450,17 +450,34 @@ export default function SuperAdminTenures() {
               className="w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
             />
           </label>
-          <label className="space-y-1.5 text-sm font-medium text-stone-700">
-            One-time access code (optional)
+          <div className="space-y-1.5 text-sm font-medium text-stone-700">
+            <div className="flex items-center justify-between">
+              <label htmlFor="super-admin-access-code">
+                One-time access code <span className="text-rose-500">*</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const code = `SA-${Math.random().toString(36).slice(2, 8).toUpperCase()}`
+                  setForm((current) => ({ ...current, access_code: code }))
+                }}
+                className="text-xs font-semibold text-indigo-700 hover:underline cursor-pointer"
+              >
+                Generate code
+              </button>
+            </div>
             <input
+              id="super-admin-access-code"
               type="text"
+              required
+              minLength={4}
               maxLength={100}
-              placeholder="Auto-generated if left blank"
+              placeholder="Enter one-time code for first login"
               value={form.access_code}
               onChange={(event) => setForm((current) => ({ ...current, access_code: event.target.value }))}
               className="w-full rounded-xl border border-stone-300 px-3 py-2.5 font-mono outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
             />
-          </label>
+          </div>
           <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3">
             {selectedTeacher && (
               <p className="text-xs text-stone-500">
