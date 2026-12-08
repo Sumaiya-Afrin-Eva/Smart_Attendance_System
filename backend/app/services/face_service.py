@@ -1,10 +1,3 @@
-"""Face Embedding and Recognition Service using InsightFace ArcFace model.
-
-- Model: InsightFace ArcFace (512-dimensional embedding vector)
-- Input: Image file path, raw bytes, or numpy ndarray
-- Output: 512-d float numpy vector (embedding)
-- Cosine similarity comparison with default threshold 0.55
-"""
 from __future__ import annotations
 
 import io
@@ -55,9 +48,7 @@ EMBEDDING_DIM = 512
 class FaceService:
     """Service for face detection, 512-d ArcFace embedding extraction, and cosine similarity matching."""
 
-    # Keep the kiosk fast for real users without making liveness trivial.
-    # A shorter window is enough to accept natural eye blinks and small head motion,
-    # while still requiring clear evidence before allowing a scan.
+    
     LIVENESS_READY_SECONDS = 0.20
     LIVENESS_VALID_SECONDS = 8.0
     EMBEDDING_CACHE_SIZE = 2048
@@ -110,7 +101,7 @@ class FaceService:
         if movement and (now - started_at) >= 0.25:
             return True
 
-        # Live human face tracked across multiple frames for >= 0.6s
+        
         if (now - started_at) >= 0.6 and state.get("count", 0) >= 2:
             return True
 

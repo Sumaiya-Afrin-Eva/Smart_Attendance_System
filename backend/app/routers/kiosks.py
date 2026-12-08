@@ -25,9 +25,13 @@ class CreateKioskIn(BaseModel):
     location: str | None = None
     system_admin_email: EmailStr
     system_admin_name: str | None = None
+    system_admin_dept: str | None = None
+    system_admin_designation: str | None = None
     system_admin_access_code: str | None = None
     student_admin_email: EmailStr
     student_admin_name: str | None = None
+    student_admin_dept: str | None = None
+    student_admin_designation: str | None = None
     student_admin_access_code: str | None = None
     access_code: str | None = None
     notes: str | None = None
@@ -116,6 +120,8 @@ def _format_kiosk_out(kiosk: DepartmentKiosk, db: Session) -> dict:
         "system_admin": {
             "email": kiosk.system_admin_email,
             "name": sys_user.name if sys_user else f"{dept_upper} System Administrator",
+            "department": sys_user.admin_department if sys_user else dept_upper,
+            "designation": sys_user.admin_designation if sys_user else None,
             "role": sys_role,
             "path": sys_path,
             "is_active": sys_user.is_active if sys_user else True,
@@ -125,6 +131,8 @@ def _format_kiosk_out(kiosk: DepartmentKiosk, db: Session) -> dict:
         "student_admin": {
             "email": kiosk.student_admin_email,
             "name": std_user.name if std_user else f"{dept_upper} Student Administrator",
+            "department": std_user.admin_department if std_user else dept_upper,
+            "designation": std_user.admin_designation if std_user else None,
             "role": std_role,
             "path": std_path,
             "is_active": std_user.is_active if std_user else True,
@@ -193,6 +201,8 @@ def create_department_kiosk(
         password_hash=None,
         access_code_hash=hash_password(sys_access_code),
         must_set_password=True,
+        admin_department=(body.system_admin_dept or "").strip() or raw_dept,
+        admin_designation=(body.system_admin_designation or "").strip() or None,
         created_by_id=user.id,
         is_active=True,
     )
@@ -208,6 +218,8 @@ def create_department_kiosk(
         password_hash=None,
         access_code_hash=hash_password(std_access_code),
         must_set_password=True,
+        admin_department=(body.student_admin_dept or "").strip() or raw_dept,
+        admin_designation=(body.student_admin_designation or "").strip() or None,
         created_by_id=user.id,
         is_active=True,
     )
@@ -241,6 +253,8 @@ class UpdateDepartmentAdminIn(BaseModel):
     admin_type: str = Field(pattern="^(system|student)$")
     name: str = Field(min_length=2, max_length=120)
     email: EmailStr
+    department: str | None = None
+    designation: str | None = None
     access_code: str | None = None
     reset_access_code: bool = False
 
@@ -293,6 +307,9 @@ def update_department_admin(
         prefix = f"{clean_dept}-{'SYS' if is_system else 'STD'}"
         issued_code = (body.access_code or "").strip() or _generate_access_code(prefix)
 
+    new_dept = (body.department or "").strip() or clean_dept
+    new_desig = (body.designation or "").strip() or None
+
     if not admin_user:
         admin_user = User(
             email=new_email,
@@ -301,6 +318,8 @@ def update_department_admin(
             password_hash=None,
             access_code_hash=hash_password(issued_code),
             must_set_password=True,
+            admin_department=new_dept,
+            admin_designation=new_desig,
             created_by_id=user.id,
             is_active=True,
         )
@@ -308,6 +327,8 @@ def update_department_admin(
     else:
         admin_user.name = new_name
         admin_user.email = new_email
+        admin_user.admin_department = new_dept
+        admin_user.admin_designation = new_desig
         admin_user.is_active = True
         if should_reset and issued_code:
             admin_user.password_hash = None

@@ -40,6 +40,8 @@ class User(Base):
     password_hash: Mapped[str | None] = mapped_column(String(200))  # staff only
     access_code_hash: Mapped[str | None] = mapped_column(String(200), default=None)  # one-time admin activation code
     must_set_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    admin_department: Mapped[str | None] = mapped_column(String(60), default=None)
+    admin_designation: Mapped[str | None] = mapped_column(String(80), default=None)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now)
