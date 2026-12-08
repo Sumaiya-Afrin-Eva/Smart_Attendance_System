@@ -237,6 +237,105 @@ def create_department_kiosk(
     }
 
 
+class UpdateDepartmentAdminIn(BaseModel):
+    admin_type: str = Field(pattern="^(system|student)$")
+    name: str = Field(min_length=2, max_length=120)
+    email: EmailStr
+    access_code: str | None = None
+    reset_access_code: bool = False
+
+
+@router.put("/{dept_code}/admin")
+def update_department_admin(
+    dept_code: str,
+    body: UpdateDepartmentAdminIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(super_admin_only),
+):
+    """Super Admin edits or replaces a department's System Admin or Student Admin.
+    When the email changes or reset_access_code is requested, the password is cleared
+    and a fresh one-time access code is issued for first-time activation.
+    """
+    _ensure_default_kiosks(db)
+    clean_dept = dept_code.strip().upper()
+    dept_slug = clean_dept.lower()
+    kiosk = db.scalar(select(DepartmentKiosk).where(DepartmentKiosk.dept_code == clean_dept))
+    if not kiosk:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Department '{clean_dept}' not found.")
+
+    is_system = body.admin_type == "system"
+    old_email = (kiosk.system_admin_email if is_system else kiosk.student_admin_email or "").strip().lower()
+    new_email = body.email.strip().lower()
+    new_name = body.name.strip()
+
+    target_role = (
+        ("system_admin" if clean_dept == "CSE" else ("eee_system_admin" if clean_dept == "EEE" else f"{dept_slug}_system_admin"))
+        if is_system
+        else ("admin" if clean_dept == "CSE" else ("eee_admin" if clean_dept == "EEE" else f"{dept_slug}_admin"))
+    )
+
+    admin_user = None
+    if old_email:
+        admin_user = db.scalar(select(User).where(User.email == old_email))
+    if not admin_user:
+        admin_user = db.scalar(select(User).where(User.role == target_role))
+
+    # Prevent email collision with a different user
+    conflict = db.scalar(select(User).where(User.email == new_email))
+    if conflict and (not admin_user or conflict.id != admin_user.id):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Email '{new_email}' is already used by another account.")
+
+    email_changed = new_email != old_email
+    should_reset = email_changed or body.reset_access_code or (admin_user is None)
+    issued_code = None
+
+    if should_reset:
+        prefix = f"{clean_dept}-{'SYS' if is_system else 'STD'}"
+        issued_code = (body.access_code or "").strip() or _generate_access_code(prefix)
+
+    if not admin_user:
+        admin_user = User(
+            email=new_email,
+            name=new_name,
+            role=target_role,
+            password_hash=None,
+            access_code_hash=hash_password(issued_code),
+            must_set_password=True,
+            created_by_id=user.id,
+            is_active=True,
+        )
+        db.add(admin_user)
+    else:
+        admin_user.name = new_name
+        admin_user.email = new_email
+        admin_user.is_active = True
+        if should_reset and issued_code:
+            admin_user.password_hash = None
+            admin_user.access_code_hash = hash_password(issued_code)
+            admin_user.must_set_password = True
+
+    if is_system:
+        kiosk.system_admin_email = new_email
+        if should_reset:
+            kiosk.system_admin_access_code = issued_code
+    else:
+        kiosk.student_admin_email = new_email
+        if should_reset:
+            kiosk.student_admin_access_code = issued_code
+
+    db.commit()
+    db.refresh(kiosk)
+
+    return {
+        "message": (
+            f"Updated {clean_dept} {'System' if is_system else 'Student'} Admin. "
+            + (f"New one-time access code: {issued_code}" if issued_code else "Profile details saved.")
+        ),
+        "access_code": issued_code,
+        "kiosk": _format_kiosk_out(kiosk, db),
+    }
+
+
 @router.delete("/{dept_code}")
 def delete_department_kiosk(
     dept_code: str,

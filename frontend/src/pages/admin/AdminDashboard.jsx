@@ -17,10 +17,15 @@ import {
   ArrowUpRight,
   BadgeCheck,
   Shield,
+  Pencil,
+  X,
+  Copy,
+  Check,
+  KeyRound,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
-import api from '../../lib/api'
+import api, { errorMessage } from '../../lib/api'
 
 const summaryCards = [
   {
@@ -230,6 +235,10 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
   const [dbStudents, setDbStudents] = useState([])
   const [overviewStats, setOverviewStats] = useState(null)
   const [kiosksList, setKiosksList] = useState([])
+  const [editingAdmin, setEditingAdmin] = useState(null) // { dept, adminType, label, name, email, originalEmail, accessCode, resetAccessCode }
+  const [savingAdmin, setSavingAdmin] = useState(false)
+  const [adminNotice, setAdminNotice] = useState(null) // { type: 'success'|'error', text, accessCode? }
+  const [copiedCode, setCopiedCode] = useState(null)
   const isSuper = mode === 'super'
   const title = isSuper ? 'Super Admin Dashboard' : `${department} ${roleType} Dashboard`
   const subtitle = isSuper
@@ -387,6 +396,10 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
           scopeType: 'system',
           path: sysPath,
           icon: Shield,
+          adminName: k.system_admin?.name || `${code} System Administrator`,
+          adminEmail: k.system_admin_email || k.system_admin?.email || '',
+          mustSetPassword: Boolean(k.system_admin?.must_set_password),
+          accessCode: k.system_admin?.access_code || null,
         })
         items.push({
           label: `${code} Student Admin`,
@@ -394,21 +407,77 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
           scopeType: 'student',
           path: stuPath,
           icon: GraduationCap,
+          adminName: k.student_admin?.name || `${code} Student Administrator`,
+          adminEmail: k.student_admin_email || k.student_admin?.email || '',
+          mustSetPassword: Boolean(k.student_admin?.must_set_password),
+          accessCode: k.student_admin?.access_code || null,
         })
       })
       return items
     }
     return [
-      { label: 'CSE System Admin', dept: 'CSE', scopeType: 'system', path: '/admin/system-admin', icon: Shield },
-      { label: 'CSE Student Admin', dept: 'CSE', scopeType: 'student', path: '/admin/student-admin', icon: GraduationCap },
-      { label: 'EEE System Admin', dept: 'EEE', scopeType: 'system', path: '/admin/eee-system-admin', icon: Shield },
-      { label: 'EEE Student Admin', dept: 'EEE', scopeType: 'student', path: '/admin/eee-student-admin', icon: GraduationCap },
+      { label: 'CSE System Admin', dept: 'CSE', scopeType: 'system', path: '/admin/system-admin', icon: Shield, adminName: 'CSE System Administrator', adminEmail: 'sysadmin@kuet.ac.bd', mustSetPassword: false, accessCode: null },
+      { label: 'CSE Student Admin', dept: 'CSE', scopeType: 'student', path: '/admin/student-admin', icon: GraduationCap, adminName: 'CSE Student Administrator', adminEmail: 'admin@kuet.ac.bd', mustSetPassword: false, accessCode: null },
+      { label: 'EEE System Admin', dept: 'EEE', scopeType: 'system', path: '/admin/eee-system-admin', icon: Shield, adminName: 'EEE System Administrator', adminEmail: 'eee.system.admin@kuet.ac.bd', mustSetPassword: false, accessCode: null },
+      { label: 'EEE Student Admin', dept: 'EEE', scopeType: 'student', path: '/admin/eee-student-admin', icon: GraduationCap, adminName: 'EEE Student Administrator', adminEmail: 'eee.student.admin@kuet.ac.bd', mustSetPassword: false, accessCode: null },
     ]
   }, [kiosksList])
 
   const handleEnterWorkspace = (item) => {
     enterDepartmentWorkspace(item.dept, item.scopeType)
     navigate(item.path)
+  }
+
+  const openEditAdminModal = (e, item) => {
+    e.stopPropagation()
+    setAdminNotice(null)
+    setEditingAdmin({
+      dept: item.dept,
+      adminType: item.scopeType,
+      label: item.label,
+      name: item.adminName || item.label,
+      email: item.adminEmail || '',
+      originalEmail: item.adminEmail || '',
+      accessCode: '',
+      resetAccessCode: false,
+    })
+  }
+
+  const handleSaveAdminEdit = async (e) => {
+    e.preventDefault()
+    if (!editingAdmin) return
+    setSavingAdmin(true)
+    setAdminNotice(null)
+    try {
+      const { data } = await api.put(`/admin/kiosks/${editingAdmin.dept}/admin`, {
+        admin_type: editingAdmin.adminType,
+        name: editingAdmin.name.trim(),
+        email: editingAdmin.email.trim(),
+        access_code: editingAdmin.accessCode.trim() || undefined,
+        reset_access_code: editingAdmin.resetAccessCode,
+      })
+      const refreshed = await api.get('/admin/kiosks').catch(() => null)
+      if (Array.isArray(refreshed?.data)) setKiosksList(refreshed.data)
+      setAdminNotice({
+        type: 'success',
+        text: data?.message || `${editingAdmin.label} updated successfully.`,
+        accessCode: data?.access_code || null,
+      })
+      setEditingAdmin(null)
+    } catch (err) {
+      setAdminNotice({
+        type: 'error',
+        text: errorMessage(err, 'Failed to update administrator account.'),
+      })
+    } finally {
+      setSavingAdmin(false)
+    }
+  }
+
+  const handleCopyCode = (code, key) => {
+    navigator.clipboard.writeText(code)
+    setCopiedCode(key)
+    setTimeout(() => setCopiedCode(null), 2000)
   }
 
   return (
@@ -439,30 +508,205 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-400">Role-Based Workspaces</p>
               <h3 className="mt-1.5 text-2xl font-bold text-stone-900">Department Workspaces</h3>
               <p className="mt-1 text-xs text-stone-500">
-                Enter any department workspace as Super Admin (without impersonating the department admin). Every teacher, course, or student you assign will be recorded under Super Admin.
+                Enter any department workspace as Super Admin (actions are logged under Super Admin), or click the Edit button on any card to change/replace that administrator.
               </p>
             </div>
           </div>
+
+          {adminNotice && (
+            <div
+              className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${
+                adminNotice.type === 'error'
+                  ? 'border-rose-200 bg-rose-50 text-rose-800'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              }`}
+            >
+              <span>{adminNotice.text}</span>
+              <div className="flex items-center gap-2">
+                {adminNotice.accessCode && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopyCode(adminNotice.accessCode, 'banner-code')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 font-mono text-[11px] font-bold text-emerald-900 hover:bg-emerald-50 cursor-pointer"
+                  >
+                    {copiedCode === 'banner-code' ? <Check size={12} /> : <Copy size={12} />}
+                    <span>{copiedCode === 'banner-code' ? 'Copied!' : `Copy ${adminNotice.accessCode}`}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAdminNotice(null)}
+                  className="text-stone-400 hover:text-stone-600 cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             {departmentWorkspaces.map((item) => {
               const { label, path, icon: Icon } = item
               return (
-                <button
+                <div
                   key={path}
-                  type="button"
                   onClick={() => handleEnterWorkspace(item)}
-                  className="rounded-2xl border border-stone-200 bg-stone-50 p-4 text-left transition hover:border-emerald-200 hover:bg-emerald-50/50 cursor-pointer"
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleEnterWorkspace(item) }}
+                  className="group relative rounded-2xl border border-stone-200 bg-stone-50 p-4 text-left transition hover:border-emerald-200 hover:bg-emerald-50/50 cursor-pointer"
                 >
-                  <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800">
-                    <Icon size={18} />
+                  <div className="mb-3 flex items-start justify-between gap-2">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800">
+                      <Icon size={18} />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => openEditAdminModal(e, item)}
+                      title={`Edit or replace ${label}`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-600 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 cursor-pointer"
+                    >
+                      <Pencil size={12} />
+                      <span>Edit</span>
+                    </button>
                   </div>
                   <p className="text-base font-bold text-stone-900">{label}</p>
-                  <p className="mt-1 text-xs text-stone-500">Enter as Super Admin</p>
-                </button>
+                  {item.adminEmail && (
+                    <p className="mt-0.5 truncate text-[11px] text-stone-500" title={item.adminEmail}>
+                      {item.adminEmail}
+                    </p>
+                  )}
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-emerald-800">Enter as Super Admin →</span>
+                    {item.mustSetPassword && item.accessCode && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleCopyCode(item.accessCode, path)
+                        }}
+                        title="Click to copy one-time access code"
+                        className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                      >
+                        {copiedCode === path ? <Check size={10} /> : <KeyRound size={10} />}
+                        <span>{copiedCode === path ? 'Copied' : item.accessCode}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
               )
             })}
           </div>
         </section>
+      )}
+
+      {/* Edit / Replace Department Admin Modal */}
+      {editingAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border border-stone-200 bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between border-b border-stone-100 pb-4">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                  <Pencil size={11} />
+                  Edit Administrator
+                </span>
+                <h3 className="mt-1.5 font-display text-lg font-bold text-stone-900">
+                  {editingAdmin.label}
+                </h3>
+                <p className="mt-0.5 text-xs text-stone-500">
+                  Change the assigned admin&apos;s name or email. Changing the email automatically clears the old password and issues a new one-time access code.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingAdmin(null)}
+                className="rounded-xl p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAdminEdit} className="mt-4 space-y-4 text-xs">
+              <div>
+                <label className="mb-1 block font-semibold text-stone-700">
+                  Administrator Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  value={editingAdmin.name}
+                  onChange={(e) => setEditingAdmin({ ...editingAdmin, name: e.target.value })}
+                  className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-stone-700">
+                  Admin Login Email <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={editingAdmin.email}
+                  onChange={(e) => setEditingAdmin({ ...editingAdmin, email: e.target.value })}
+                  className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
+                />
+              </div>
+
+              <label className="flex items-start gap-2 rounded-xl border border-stone-200 bg-stone-50 p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={
+                    editingAdmin.resetAccessCode
+                    || editingAdmin.email.trim().toLowerCase() !== (editingAdmin.originalEmail || '').trim().toLowerCase()
+                  }
+                  disabled={editingAdmin.email.trim().toLowerCase() !== (editingAdmin.originalEmail || '').trim().toLowerCase()}
+                  onChange={(e) => setEditingAdmin({ ...editingAdmin, resetAccessCode: e.target.checked })}
+                  className="mt-0.5 rounded border-stone-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                <span className="text-xs text-stone-700">
+                  <span className="font-semibold">Reset password &amp; issue new one-time access code</span>
+                  <span className="block text-[11px] text-stone-500">
+                    The admin will use this one-time code on their next login to set a new personal password.
+                  </span>
+                </span>
+              </label>
+
+              {(editingAdmin.resetAccessCode || editingAdmin.email.trim().toLowerCase() !== (editingAdmin.originalEmail || '').trim().toLowerCase()) && (
+                <div>
+                  <label className="mb-1 block font-semibold text-stone-700">
+                    Custom One-Time Access Code (optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Leave blank to auto-generate"
+                    value={editingAdmin.accessCode}
+                    onChange={(e) => setEditingAdmin({ ...editingAdmin, accessCode: e.target.value })}
+                    className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 font-mono text-sm text-stone-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 border-t border-stone-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEditingAdmin(null)}
+                  className="rounded-xl border border-stone-200 bg-white px-4 py-2 font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAdmin}
+                  className="rounded-xl bg-emerald-800 px-4 py-2 font-semibold text-white shadow-2xs hover:bg-emerald-900 disabled:opacity-50 cursor-pointer"
+                >
+                  {savingAdmin ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
