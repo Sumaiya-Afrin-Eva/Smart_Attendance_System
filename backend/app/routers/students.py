@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..database import get_db
 from ..config import settings
-from ..marks import RULE, attendance_marks, attendance_percent
+from ..marks import RULE, attendance_marks, attendance_percent, effective_attendance_status, effective_attended_count
 from ..models import (
     Attendance, ClassRoutine, ClassSession, ConsumedAttendanceQr, Course, CourseRosterAssignment, Enrollment, FaceSample, StudentProfile,
     StudentRoster, StudentSemesterFaceEnrollment, User,
@@ -455,7 +455,9 @@ def _semester_data(db: Session, user: User, semester: str):
 
 def _status_of(session: ClassSession, records: dict) -> str:
     record = records.get(session.id)
-    return record.status if record else "absent"
+    if not record:
+        return "absent"
+    return effective_attendance_status(record.status, session.start_at, record.marked_at)
 
 
 def _routine_time_minutes(value: str | None) -> int | None:
@@ -563,7 +565,8 @@ def dashboard(semester: str | None = None, user: User = Depends(student_only), d
     course_rows = []
     for cid, course in sorted(courses.items(), key=lambda kv: kv[1].code):
         st = per_course[cid]
-        attended = st["present"] + st["late"]
+        raw_attended = st["present"] + st["late"]
+        attended = effective_attended_count(st["present"], st["late"])
         pct = attendance_percent(attended, st["held"])
         course_rows.append({
             **course_out(course),
@@ -571,7 +574,7 @@ def dashboard(semester: str | None = None, user: User = Depends(student_only), d
             "attended": attended,
             "present": st["present"],
             "late": st["late"],
-            "absent": st["held"] - attended,
+            "absent": st["held"] - raw_attended,
             "percent": pct,
             **attendance_marks(pct),
         })
@@ -581,21 +584,26 @@ def dashboard(semester: str | None = None, user: User = Depends(student_only), d
     graded = [r for r in course_rows if r["grade"] != "no_classes"]
 
     # Weekly trend: attendance % of each week and the running (cumulative) %
-    weeks: dict = defaultdict(lambda: [0, 0])  # week_start -> [attended, held]
+    weeks: dict = defaultdict(lambda: [0, 0, 0])  # week_start -> [present, late, held]
     for s in sessions:
         week_start = (s.start_at - timedelta(days=s.start_at.weekday())).date()
-        weeks[week_start][1] += 1
-        if _status_of(s, records) != "absent":
+        weeks[week_start][2] += 1
+        st_s = _status_of(s, records)
+        if st_s == "present":
             weeks[week_start][0] += 1
-    trend, run_att, run_held = [], 0, 0
+        elif st_s == "late":
+            weeks[week_start][1] += 1
+    trend, run_pres, run_late, run_held = [], 0, 0, 0
     for week_start in sorted(weeks):
-        att, held = weeks[week_start]
-        run_att, run_held = run_att + att, run_held + held
+        pres, late, held = weeks[week_start]
+        run_pres += pres
+        run_late += late
+        run_held += held
         trend.append({
             "week": week_start.isoformat(),
             "label": week_start.strftime("%d %b"),
-            "weekly": attendance_percent(att, held),
-            "cumulative": attendance_percent(run_att, run_held),
+            "weekly": attendance_percent(effective_attended_count(pres, late), held),
+            "cumulative": attendance_percent(effective_attended_count(run_pres, run_late), run_held),
         })
 
     recent = [
@@ -769,6 +777,7 @@ def attendance_history(
         if course_id and s.course_id != course_id:
             continue
         record = records.get(s.id)
+        eff_status = _status_of(s, records)
         rows.append({
             "session_id": s.id,
             "course_id": s.course_id,
@@ -777,9 +786,9 @@ def attendance_history(
             "start_at": s.start_at,
             "end_at": s.end_at,
             "room": s.room,
-            "status": record.status if record else "absent",
+            "status": eff_status,
             "marked_at": record.marked_at if record else None,
             "method": record.method if record else None,
-            "absence_window": _absence_window_for_session(s, db=db) if (record is None or record.status == "absent") else None,
+            "absence_window": _absence_window_for_session(s, db=db) if eff_status == "absent" else None,
         })
     return {"semester": semester, "rows": rows}

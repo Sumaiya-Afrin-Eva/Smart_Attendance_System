@@ -10,10 +10,10 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="95431cc6-5a06-4e5b-80d5-e64895f5bc7b" name="Changes" comment="">
-      <change beforePath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/deploymentTargetSelector.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/deploymentTargetSelector.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/gradle.properties" beforeDir="false" afterPath="$PROJECT_DIR$/gradle.properties" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/app/marks.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/app/marks.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/app/routers/courses.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/app/routers/courses.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/app/routers/students.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/app/routers/students.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/frontend/src/pages/teacher/TeacherHistory.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/src/pages/teacher/TeacherHistory.jsx" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -23,7 +23,7 @@
   <component name="ClangdSettings">
     <option name="formatViaClangd" value="false" />
   </component>
-  <component name="ExecutionTargetManager" SELECTED_TARGET="device_and_snapshot_combo_box_target[PhysicalDevice::serial=R5CY82PJQCK]" />
+  <component name="ExecutionTargetManager" SELECTED_TARGET="device_and_snapshot_combo_box_target[LocalEmulator::path=C:\Users\tahai\.android\avd\Medium_Phone.avd]" />
   <component name="ExternalProjectsData">
     <projectState path="$PROJECT_DIR$">
       <ProjectState />

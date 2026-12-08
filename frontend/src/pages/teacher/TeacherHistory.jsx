@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Plus } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import api, { errorMessage } from '../../lib/api'
 
-const CLASS_SLOT_COUNT = 15
+const DEFAULT_CLASS_SLOTS = 10
+const PRESET_CLASS_SLOTS = [10, 15]
 
 function sortStudentsByRoll(students) {
   return [...students].sort((a, b) =>
@@ -19,6 +20,14 @@ export default function TeacherHistory() {
   const [error, setError] = useState('')
   const [selectedSession, setSelectedSession] = useState('All Sessions')
   const [reloadKey, setReloadKey] = useState(0)
+  const [slotCountByCourse, setSlotCountByCourse] = useState({})
+
+  const currentCourseKey = String(courseId || '')
+  const configuredSlots = slotCountByCourse[currentCourseKey] ?? DEFAULT_CLASS_SLOTS
+  const setCourseSlots = (nextCount) => {
+    if (!currentCourseKey) return
+    setSlotCountByCourse((prev) => ({ ...prev, [currentCourseKey]: nextCount }))
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -60,6 +69,15 @@ export default function TeacherHistory() {
   )
 
   const retryLoad = () => setReloadKey((key) => key + 1)
+
+  const displaySlotCount = selectedCourse
+    ? Math.max(configuredSlots, selectedCourse.classes?.length || 0)
+    : configuredSlots
+  const displayedClasses = useMemo(() => {
+    if (!selectedCourse) return []
+    const held = selectedCourse.classes || []
+    return Array.from({ length: displaySlotCount }, (_, idx) => held[idx] ?? null)
+  }, [selectedCourse, displaySlotCount])
 
   if (courseId) {
     return (
@@ -104,11 +122,41 @@ export default function TeacherHistory() {
                 </div>
               </div>
 
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-4 text-xs text-stone-500">
-                <p>P = Present <span className="mx-1">·</span> A = Absent <span className="mx-1">·</span> blank = class not held</p>
-                {selectedCourse.classesHeld > CLASS_SLOT_COUNT && (
-                  <p>Showing the latest {CLASS_SLOT_COUNT} class dates</p>
-                )}
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 pt-4 text-xs text-stone-500">
+                <p>
+                  <span className="font-semibold text-emerald-700">P</span> = Present
+                  <span className="mx-1.5">·</span>
+                  <span className="font-semibold text-amber-600">L</span> = Late (&gt;10 min; 2 L = 1 P, 1 L = 1 P)
+                  <span className="mx-1.5">·</span>
+                  <span className="font-semibold text-rose-700">A</span> = Absent
+                  <span className="mx-1.5">·</span>
+                  blank = class not held
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 font-semibold text-stone-600">Classes:</span>
+                  {PRESET_CLASS_SLOTS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setCourseSlots(preset)}
+                      className={`rounded-lg border px-2.5 py-1 font-semibold transition cursor-pointer ${
+                        displaySlotCount === preset
+                          ? 'border-emerald-700 bg-emerald-800 text-white shadow-2xs'
+                          : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-emerald-300 hover:bg-emerald-50'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setCourseSlots(displaySlotCount + 1)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800 transition hover:bg-emerald-100 cursor-pointer"
+                  >
+                    <Plus size={13} />
+                    <span>Add Class ({displaySlotCount + 1})</span>
+                  </button>
+                </div>
               </div>
             </>
           ) : (
@@ -128,7 +176,7 @@ export default function TeacherHistory() {
         {!loading && !error && selectedCourse && (
           <section aria-label="Course attendance table" className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xs">
             <div className="overflow-x-auto">
-              <table className="min-w-[1760px] border-collapse text-sm">
+              <table className="w-full border-collapse text-sm" style={{ minWidth: `${440 + displaySlotCount * 112}px` }}>
                 <thead className="bg-stone-50 text-xs font-semibold uppercase tracking-wide text-stone-600">
                   <tr>
                     <th scope="col" className="sticky left-0 z-30 w-24 border-b border-r border-stone-200 bg-stone-50 px-3 py-3 text-left">
@@ -137,11 +185,14 @@ export default function TeacherHistory() {
                     <th scope="col" className="sticky left-24 z-30 w-56 border-b border-r border-stone-200 bg-stone-50 px-3 py-3 text-left">
                       Student
                     </th>
-                    {selectedCourse.classes.map((classSlot, index) => (
-                      <th key={index} scope="col" className="w-24 border-b border-r border-stone-200 px-2 py-3 text-center">
+                    {displayedClasses.map((classSlot, index) => (
+                      <th key={index} scope="col" className="w-28 border-b border-r border-stone-200 px-2 py-3 text-center">
                         <span className="block">Class {index + 1}</span>
                         <span className="mt-1 block whitespace-nowrap text-[10px] font-medium normal-case text-stone-500">
                           {classSlot?.date || '\u00a0'}
+                        </span>
+                        <span className="block whitespace-nowrap text-[10px] font-medium normal-case text-emerald-700/80">
+                          {classSlot?.time ? `Start: ${classSlot.time}` : '\u00a0'}
                         </span>
                       </th>
                     ))}
@@ -153,7 +204,7 @@ export default function TeacherHistory() {
                 <tbody className="divide-y divide-stone-100">
                   {sortedStudents.length === 0 ? (
                     <tr>
-                      <td colSpan={CLASS_SLOT_COUNT + 3} className="px-4 py-10 text-center text-sm text-stone-500">
+                      <td colSpan={displaySlotCount + 3} className="px-4 py-10 text-center text-sm text-stone-500">
                         No students are enrolled in this course.
                       </td>
                     </tr>
@@ -166,19 +217,46 @@ export default function TeacherHistory() {
                         <td className="sticky left-24 z-10 w-56 border-r border-stone-100 bg-white px-3 py-3 font-medium text-stone-900">
                           {student.name}
                         </td>
-                        {student.attendance.map((status, index) => (
-                          <td
-                            key={index}
-                            title={status || 'Class not held'}
-                            className="w-24 border-r border-stone-100 px-2 py-3 text-center font-bold"
-                          >
-                            {status === 'Present' ? (
-                              <span className="text-emerald-700">P</span>
-                            ) : status === 'Absent' ? (
-                              <span className="text-rose-700">A</span>
-                            ) : null}
-                          </td>
-                        ))}
+                        {displayedClasses.map((classSlot, index) => {
+                          const status = student.attendance?.[index] ?? null
+                          const markedTime = student.attendanceTimes?.[index] ?? null
+                          const startTime = classSlot?.time || null
+                          return (
+                            <td
+                              key={index}
+                              title={
+                                status === 'Late'
+                                  ? `Late (>10 min) · Class Start: ${startTime || 'N/A'} · Scanned: ${markedTime || 'N/A'}`
+                                  : status === 'Present'
+                                    ? `Present · Class Start: ${startTime || 'N/A'} · Scanned: ${markedTime || 'N/A'}`
+                                    : (status || 'Class not held')
+                              }
+                              className="w-28 border-r border-stone-100 px-2 py-2.5 text-center"
+                            >
+                              {status === 'Present' ? (
+                                <div className="flex flex-col items-center leading-tight">
+                                  <span className="font-bold text-emerald-700">P</span>
+                                  {markedTime && (
+                                    <span className="mt-0.5 whitespace-nowrap text-[10px] font-medium text-stone-500">
+                                      Scan: {markedTime}
+                                    </span>
+                                  )}
+                                </div>
+                              ) : status === 'Late' ? (
+                                <div className="flex flex-col items-center leading-tight">
+                                  <span className="font-bold text-amber-600">L</span>
+                                  {markedTime && (
+                                    <span className="mt-0.5 whitespace-nowrap text-[10px] font-medium text-amber-700">
+                                      Scan: {markedTime}
+                                    </span>
+                                  )}
+                                </div>
+                              ) : status === 'Absent' ? (
+                                <span className="font-bold text-rose-700">A</span>
+                              ) : null}
+                            </td>
+                          )
+                        })}
                         <td className="w-28 px-3 py-3 text-right font-semibold text-stone-800">
                           {student.attendancePercent}%
                         </td>
