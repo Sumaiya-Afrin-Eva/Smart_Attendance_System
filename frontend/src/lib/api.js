@@ -1,6 +1,20 @@
 import axios from 'axios'
 
 export const TOKEN_KEY = 'token'
+export const SUPER_ADMIN_SCOPE_KEY = 'super_admin_scope'
+
+export function getSuperAdminScope() {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = sessionStorage.getItem(SUPER_ADMIN_SCOPE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (parsed && parsed.dept && parsed.scopeType) return parsed
+  } catch {
+    // ignore invalid JSON
+  }
+  return null
+}
 
 // All backend calls go through this client. In development "/api" is forwarded
 // to FastAPI by the Vite proxy (see vite.config.js).
@@ -9,10 +23,14 @@ const api = axios.create({
   timeout: 180000,
 })
 
-// Attach the tab-scoped login token to every request
+// Attach the tab-scoped login token (and active Super Admin department scope, if any) to every request
 api.interceptors.request.use((config) => {
   const token = sessionStorage.getItem(TOKEN_KEY)
   if (token) config.headers.Authorization = `Bearer ${token}`
+  const scope = getSuperAdminScope()
+  if (scope?.dept) {
+    config.headers['X-Admin-Scope-Dept'] = scope.dept
+  }
   config._retryCount = config._retryCount ?? 0
   return config
 })
@@ -64,11 +82,14 @@ export function errorMessage(error, fallback = 'Something went wrong. Please try
 // Field-level errors from the backend, e.g. { roll: 'Roll must be 7 digits' }
 export const fieldErrors = (error) => error.response?.data?.errors ?? {}
 
-// Helper to get scoped department from user role
+// Helper to get scoped department from user role (or active Super Admin department workspace)
 export function getScopedDept(user) {
   if (!user?.role) return null
   const role = user.role
-  if (role === 'super_admin') return null
+  if (role === 'super_admin') {
+    const scope = getSuperAdminScope()
+    return scope?.dept || null
+  }
   if (role === 'system_admin' || role === 'admin' || role === 'cse_system_admin' || role === 'cse_admin') return 'CSE'
   if (role === 'eee_system_admin' || role === 'eee_admin') return 'EEE'
   if (role.endsWith('_system_admin')) {

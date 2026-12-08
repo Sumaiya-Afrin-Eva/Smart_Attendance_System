@@ -27,6 +27,8 @@ import api, { errorMessage } from '../../lib/api'
 import { useAuth } from '../../context/AuthContext'
 
 export default function KioskManagement() {
+  const { enterDepartmentWorkspace } = useAuth()
+  const navigate = useNavigate()
   const [kiosks, setKiosks] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -376,26 +378,39 @@ export default function KioskManagement() {
                         </div>
                       </div>
 
-                      {kiosk.system_admin?.must_set_password ? (
-                        <div className="flex items-center gap-1.5">
-                          <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-1 font-mono text-[11px] font-bold text-amber-800">
-                            Code: {kiosk.system_admin?.access_code}
+                      <div className="flex items-center gap-1.5">
+                        {kiosk.system_admin?.must_set_password ? (
+                          <>
+                            <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-1 font-mono text-[11px] font-bold text-amber-800">
+                              Code: {kiosk.system_admin?.access_code}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText(kiosk.system_admin?.access_code || '', `sys-${kiosk.id}`)}
+                              className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-600 hover:bg-stone-50 cursor-pointer"
+                              title="Copy one-time access code"
+                            >
+                              {copiedId === `sys-${kiosk.id}` ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                            </button>
+                          </>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            <CheckCircle2 size={12} />
+                            Activated
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyText(kiosk.system_admin?.access_code || '', `sys-${kiosk.id}`)}
-                            className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-600 hover:bg-stone-50 cursor-pointer"
-                            title="Copy one-time access code"
-                          >
-                            {copiedId === `sys-${kiosk.id}` ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                          <CheckCircle2 size={12} />
-                          Activated
-                        </span>
-                      )}
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            enterDepartmentWorkspace(kiosk.dept_code, 'system')
+                            navigate(kiosk.system_admin_dashboard)
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 font-semibold text-stone-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-900 cursor-pointer"
+                        >
+                          <span>Enter</span>
+                          <ArrowRight size={12} />
+                        </button>
+                      </div>
                     </div>
 
                     {/* Student Admin Account Card */}
@@ -412,26 +427,39 @@ export default function KioskManagement() {
                         </div>
                       </div>
 
-                      {kiosk.student_admin?.must_set_password ? (
-                        <div className="flex items-center gap-1.5">
-                          <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-1 font-mono text-[11px] font-bold text-amber-800">
-                            Code: {kiosk.student_admin?.access_code}
+                      <div className="flex items-center gap-1.5">
+                        {kiosk.student_admin?.must_set_password ? (
+                          <>
+                            <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-1 font-mono text-[11px] font-bold text-amber-800">
+                              Code: {kiosk.student_admin?.access_code}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText(kiosk.student_admin?.access_code || '', `std-${kiosk.id}`)}
+                              className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-600 hover:bg-stone-50 cursor-pointer"
+                              title="Copy one-time access code"
+                            >
+                              {copiedId === `std-${kiosk.id}` ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                            </button>
+                          </>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            <CheckCircle2 size={12} />
+                            Activated
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyText(kiosk.student_admin?.access_code || '', `std-${kiosk.id}`)}
-                            className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-600 hover:bg-stone-50 cursor-pointer"
-                            title="Copy one-time access code"
-                          >
-                            {copiedId === `std-${kiosk.id}` ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                          <CheckCircle2 size={12} />
-                          Activated
-                        </span>
-                      )}
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            enterDepartmentWorkspace(kiosk.dept_code, 'student')
+                            navigate(kiosk.student_admin_dashboard)
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 font-semibold text-stone-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-900 cursor-pointer"
+                        >
+                          <span>Enter</span>
+                          <ArrowRight size={12} />
+                        </button>
+                      </div>
                     </div>
                   </div>
 

@@ -213,6 +213,7 @@ const toneMap = {
 }
 
 export default function AdminDashboard({ mode = 'department', department = 'CSE', roleType = 'System Admin' }) {
+  const { user, enterDepartmentWorkspace, exitDepartmentWorkspace } = useAuth()
   const navigate = useNavigate()
   
   // Teachers filters
@@ -234,6 +235,16 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
   const subtitle = isSuper
     ? 'Unified access across all configured department administrative areas.'
     : `${department} administrative overview and department controls.`
+
+  useEffect(() => {
+    if (user?.role === 'super_admin') {
+      if (isSuper) {
+        exitDepartmentWorkspace()
+      } else if (department && department !== 'All') {
+        enterDepartmentWorkspace(department, mode === 'student' ? 'student' : 'system')
+      }
+    }
+  }, [user?.role, isSuper, department, mode, enterDepartmentWorkspace, exitDepartmentWorkspace])
 
   useEffect(() => {
     async function loadData() {
@@ -361,12 +372,44 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
     },
   ]
 
-  const superQuickActions = [
-    { label: 'Course Management', desc: 'Create & manage courses across all departments', path: '/admin/courses', icon: BookOpen },
-    { label: 'Teacher Management', desc: 'Add faculty & assign teachers to courses', path: '/admin/teachers', icon: BriefcaseBusiness },
-    { label: 'Student Records', desc: 'Approve students & assign student courses', path: '/admin/students', icon: GraduationCap },
-    { label: 'Kiosk & Admin Setup', desc: 'Provision new department kiosks & access codes', path: '/admin/kiosks', icon: Shield },
-  ]
+  const departmentWorkspaces = useMemo(() => {
+    if (kiosksList && kiosksList.length > 0) {
+      const items = []
+      kiosksList.forEach((k) => {
+        const code = k.dept_code
+        const isCSE = code === 'CSE'
+        const sysPath = k.system_admin_dashboard || (isCSE ? '/admin/system-admin' : `/admin/${code.toLowerCase()}-system-admin`)
+        const stuPath = k.student_admin_dashboard || (isCSE ? '/admin/student-admin' : `/admin/${code.toLowerCase()}-student-admin`)
+
+        items.push({
+          label: `${code} System Admin`,
+          dept: code,
+          scopeType: 'system',
+          path: sysPath,
+          icon: Shield,
+        })
+        items.push({
+          label: `${code} Student Admin`,
+          dept: code,
+          scopeType: 'student',
+          path: stuPath,
+          icon: GraduationCap,
+        })
+      })
+      return items
+    }
+    return [
+      { label: 'CSE System Admin', dept: 'CSE', scopeType: 'system', path: '/admin/system-admin', icon: Shield },
+      { label: 'CSE Student Admin', dept: 'CSE', scopeType: 'student', path: '/admin/student-admin', icon: GraduationCap },
+      { label: 'EEE System Admin', dept: 'EEE', scopeType: 'system', path: '/admin/eee-system-admin', icon: Shield },
+      { label: 'EEE Student Admin', dept: 'EEE', scopeType: 'student', path: '/admin/eee-student-admin', icon: GraduationCap },
+    ]
+  }, [kiosksList])
+
+  const handleEnterWorkspace = (item) => {
+    enterDepartmentWorkspace(item.dept, item.scopeType)
+    navigate(item.path)
+  }
 
   return (
     <div className="space-y-6">
@@ -393,27 +436,31 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
         <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-400">Role-Based Control Center</p>
-              <h3 className="mt-1.5 text-2xl font-bold text-stone-900">Manage All Departments</h3>
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-400">Role-Based Workspaces</p>
+              <h3 className="mt-1.5 text-2xl font-bold text-stone-900">Department Workspaces</h3>
               <p className="mt-1 text-xs text-stone-500">
-                Super Admin controls courses, teachers, students, and department admins directly from this dashboard. Department admin dashboards remain strictly isolated.
+                Enter any department workspace as Super Admin (without impersonating the department admin). Every teacher, course, or student you assign will be recorded under Super Admin.
               </p>
             </div>
           </div>
           <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            {superQuickActions.map(({ label, desc, path, icon: Icon }) => (
-              <Link
-                key={path}
-                to={path}
-                className="rounded-2xl border border-stone-200 bg-stone-50 p-4 text-left transition hover:border-emerald-200 hover:bg-emerald-50/50"
-              >
-                <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800">
-                  <Icon size={18} />
-                </div>
-                <p className="text-base font-bold text-stone-900">{label}</p>
-                <p className="mt-1 text-xs text-stone-500">{desc}</p>
-              </Link>
-            ))}
+            {departmentWorkspaces.map((item) => {
+              const { label, path, icon: Icon } = item
+              return (
+                <button
+                  key={path}
+                  type="button"
+                  onClick={() => handleEnterWorkspace(item)}
+                  className="rounded-2xl border border-stone-200 bg-stone-50 p-4 text-left transition hover:border-emerald-200 hover:bg-emerald-50/50 cursor-pointer"
+                >
+                  <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800">
+                    <Icon size={18} />
+                  </div>
+                  <p className="text-base font-bold text-stone-900">{label}</p>
+                  <p className="mt-1 text-xs text-stone-500">Enter as Super Admin</p>
+                </button>
+              )
+            })}
           </div>
         </section>
       )}

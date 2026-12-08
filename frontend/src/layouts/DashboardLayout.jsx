@@ -53,19 +53,33 @@ export const NAV = {
   super_admin: [
     { to: '/admin/super-admin', label: 'Super Admin Dashboard', icon: LayoutDashboard, end: true },
     { to: '/admin/kiosks', label: 'Kiosk & Admin Setup', icon: Scan },
-    { to: '/admin/courses', label: 'Course Management', icon: BookOpen },
-    { to: '/admin/routine', label: 'Routine Management', icon: CalendarDays },
-    { to: '/admin/assignments', label: 'Teacher Assignment', icon: ClipboardCheck },
-    { to: '/admin/teachers', label: 'Teacher Management', icon: Users },
-    { to: '/admin/students', label: 'Student Records', icon: GraduationCap, end: true },
-    { to: '/admin/students/new', label: 'Add Student', icon: UserRound, end: true },
-    { to: '/admin/course-assignments', label: 'Student Course Assignments', icon: Users },
     { to: '/admin/settings', label: 'System Settings', icon: Settings },
   ],
 }
 
-export function getNavForRole(role) {
+export function getNavForRole(role, superAdminScope = null) {
   if (!role) return []
+  if (role === 'super_admin' && superAdminScope?.dept) {
+    const dept = superAdminScope.dept.toUpperCase()
+    const deptSlug = dept.toLowerCase()
+    if (superAdminScope.scopeType === 'student') {
+      const dashPath = dept === 'CSE' ? '/admin/student-admin' : `/admin/${deptSlug}-student-admin`
+      return [
+        { to: dashPath, label: `${dept} Student Admin Dashboard`, icon: LayoutDashboard, end: true },
+        { to: '/admin/students', label: 'Student Records', icon: GraduationCap, end: true },
+        { to: '/admin/students/new', label: 'Add Student', icon: UserRound, end: true },
+        { to: '/admin/course-assignments', label: 'Course Assignments', icon: Users },
+      ]
+    }
+    const dashPath = dept === 'CSE' ? '/admin/system-admin' : `/admin/${deptSlug}-system-admin`
+    return [
+      { to: dashPath, label: `${dept} System Admin Dashboard`, icon: LayoutDashboard, end: true },
+      { to: '/admin/courses', label: 'Course Management', icon: BookOpen },
+      { to: '/admin/routine', label: 'Routine Management', icon: CalendarDays },
+      { to: '/admin/assignments', label: 'Teacher Assignment', icon: ClipboardCheck },
+      { to: '/admin/teachers', label: 'Teacher Management', icon: Users },
+    ]
+  }
   if (NAV[role]) return NAV[role]
 
   if (role.endsWith('_system_admin')) {
@@ -172,7 +186,7 @@ function Avatar({ user, size = 'md' }) {
 
 export default function DashboardLayout() {
   const auth = useAuth() || {}
-  const { user = null, logout = () => { } } = auth
+  const { user = null, logout = () => { }, superAdminScope = null, exitDepartmentWorkspace } = auth
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
@@ -189,7 +203,13 @@ export default function DashboardLayout() {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
   }, [pathname])
 
-  const navItems = getNavForRole(user?.role)
+  const inSuperWorkspace = user?.role === 'super_admin' && Boolean(superAdminScope?.dept)
+  const handleExitWorkspace = () => {
+    if (exitDepartmentWorkspace) exitDepartmentWorkspace()
+    navigate('/admin/super-admin')
+  }
+
+  const navItems = getNavForRole(user?.role, superAdminScope)
   const activeItem = navItems.find((item) => item.to === pathname)
     ?? (pathname.startsWith('/admin/students/') ? navItems.find((item) => item.to === '/admin/students/new') : undefined)
   const pageTitle = pathname.endsWith('/edit') && pathname.startsWith('/admin/students/')
@@ -386,6 +406,22 @@ export default function DashboardLayout() {
               <Clock size={14} className="text-emerald-700" />
               <span className="font-semibold">{currentDateStr}</span>
             </div>
+
+            {inSuperWorkspace && (
+              <div className="flex items-center gap-2">
+                <span className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800">
+                  Acting as Super Admin · {superAdminScope.dept} {superAdminScope.scopeType === 'student' ? 'Student' : 'System'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleExitWorkspace}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-bold text-indigo-800 shadow-2xs transition hover:bg-indigo-50 cursor-pointer"
+                  title="Return to Super Admin Dashboard"
+                >
+                  <span>← Super Admin</span>
+                </button>
+              </div>
+            )}
 
             {/* Notification Bell */}
             {user?.role !== 'admin' && user?.role !== 'eee_admin' && !user?.role?.endsWith('_admin') && <button

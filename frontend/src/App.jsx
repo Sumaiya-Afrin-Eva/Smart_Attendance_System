@@ -65,19 +65,16 @@ function AdminDashboardRouter() {
 function DynamicAdminPageRouter() {
   const { deptAdminView } = useParams()
   const { user } = useAuth()
-  if (user?.role === 'super_admin') {
-    return <Navigate to="/admin/super-admin" replace />
-  }
   if (deptAdminView?.endsWith('-system-admin')) {
     const dept = deptAdminView.replace('-system-admin', '').toUpperCase()
     const expectedRole = dept === 'CSE' ? ['system_admin', 'cse_system_admin'] : [`${dept.toLowerCase()}_system_admin`]
-    if (!expectedRole.includes(user?.role)) return <AdminDashboardRouter />
+    if (user?.role !== 'super_admin' && !expectedRole.includes(user?.role)) return <AdminDashboardRouter />
     return <AdminDashboard mode="system" department={dept} roleType="System Admin" />
   }
   if (deptAdminView?.endsWith('-student-admin')) {
     const dept = deptAdminView.replace('-student-admin', '').toUpperCase()
     const expectedRole = dept === 'CSE' ? ['admin', 'cse_admin'] : [`${dept.toLowerCase()}_admin`]
-    if (!expectedRole.includes(user?.role)) return <AdminDashboardRouter />
+    if (user?.role !== 'super_admin' && !expectedRole.includes(user?.role)) return <AdminDashboardRouter />
     return <AdminDashboard mode="student" department={dept} roleType="Student Admin" />
   }
   return <AdminDashboardRouter />
@@ -176,17 +173,17 @@ export default function App() {
             <Route path="settings" element={<SystemSettings />} />
           </Route>
 
-          {/* Department Admin dashboards: strictly isolated — Super Admin cannot enter them */}
-          <Route element={<ProtectedRoute role={['system_admin', 'cse_system_admin']} allowSuperAdmin={false} />}>
+          {/* Department Admin dashboards: isolated between department admins; Super Admin enters as Super Admin */}
+          <Route element={<ProtectedRoute role={['system_admin', 'cse_system_admin', 'super_admin']} />}>
             <Route path="system-admin" element={<AdminDashboard mode="system" department="CSE" roleType="System Admin" />} />
           </Route>
-          <Route element={<ProtectedRoute role="eee_system_admin" allowSuperAdmin={false} />}>
+          <Route element={<ProtectedRoute role={['eee_system_admin', 'super_admin']} />}>
             <Route path="eee-system-admin" element={<AdminDashboard mode="system" department="EEE" roleType="System Admin" />} />
           </Route>
-          <Route element={<ProtectedRoute role={['admin', 'cse_admin']} allowSuperAdmin={false} />}>
+          <Route element={<ProtectedRoute role={['admin', 'cse_admin', 'super_admin']} />}>
             <Route path="student-admin" element={<AdminDashboard mode="student" department="CSE" roleType="Student Admin" />} />
           </Route>
-          <Route element={<ProtectedRoute role="eee_admin" allowSuperAdmin={false} />}>
+          <Route element={<ProtectedRoute role={['eee_admin', 'super_admin']} />}>
             <Route path="eee-student-admin" element={<AdminDashboard mode="student" department="EEE" roleType="Student Admin" />} />
           </Route>
 
