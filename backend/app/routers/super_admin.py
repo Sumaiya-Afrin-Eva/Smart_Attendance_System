@@ -22,6 +22,7 @@ class SuperAdminTenureCreate(BaseModel):
     email: EmailStr
     department: str | None = Field(default=None, max_length=60)
     designation: str | None = Field(default=None, max_length=80)
+    access_code: str | None = Field(default=None, max_length=100)
     starts_at: datetime
     ends_at: datetime | None = None
 
@@ -100,6 +101,8 @@ def _term_output(term: SuperAdminTenure, user: User, now: datetime) -> dict:
         "starts_at": _utc_iso(term.starts_at),
         "ends_at": _utc_iso(term.ends_at),
         "status": _status_for(term, now),
+        "must_set_password": bool(user.must_set_password),
+        "setup_code": user.pending_access_code if user.must_set_password else None,
     }
 
 
@@ -156,11 +159,11 @@ def create_super_admin_tenure(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "The appointment must start in the future and any end date must be after its start.",
         )
+    # Auto-close the latest open-ended appointment (current OR upcoming) that starts before the new appointment
     handover_term = db.scalar(
         select(SuperAdminTenure)
         .where(
-            SuperAdminTenure.user_id == actor.id,
-            SuperAdminTenure.starts_at <= now,
+            SuperAdminTenure.starts_at < starts_at,
             SuperAdminTenure.ends_at.is_(None),
         )
         .order_by(SuperAdminTenure.starts_at.desc())
@@ -176,16 +179,18 @@ def create_super_admin_tenure(
     setup_code = None
     department = body.department.strip() if body.department else None
     designation = body.designation.strip() if body.designation else None
+    custom_code = (body.access_code or "").strip()
     if user is not None and user.role != "super_admin":
         raise HTTPException(status.HTTP_409_CONFLICT, "This email already belongs to a non-Super Admin account.")
     if user is None:
-        setup_code = secrets.token_urlsafe(9)
+        setup_code = custom_code or f"SA-{secrets.token_hex(3).upper()}"
         user = User(
             email=email,
             name=body.name.strip(),
             role="super_admin",
             password_hash=None,
             access_code_hash=hash_password(setup_code),
+            pending_access_code=setup_code,
             must_set_password=True,
             admin_department=department,
             admin_designation=designation,
@@ -195,8 +200,9 @@ def create_super_admin_tenure(
         db.add(user)
         db.flush()
     elif user.must_set_password or not user.password_hash:
-        setup_code = secrets.token_urlsafe(9)
+        setup_code = custom_code or f"SA-{secrets.token_hex(3).upper()}"
         user.access_code_hash = hash_password(setup_code)
+        user.pending_access_code = setup_code
         user.must_set_password = True
         user.name = body.name.strip()
         user.is_active = True

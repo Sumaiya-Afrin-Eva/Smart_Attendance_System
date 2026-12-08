@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { CalendarClock, ChevronDown, KeyRound, Pencil, Plus, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
+import { CalendarClock, Check, ChevronDown, Copy, KeyRound, Pencil, Plus, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
 import api, { errorMessage } from '../../lib/api'
 
 const TIME_ZONE = 'Asia/Dhaka'
@@ -26,6 +26,7 @@ function dhakaDateTime(value) {
     timeZone: TIME_ZONE,
     dateStyle: 'medium',
     timeStyle: 'short',
+    hour12: true,
   }).format(date)
 }
 
@@ -58,6 +59,7 @@ export default function SuperAdminTenures() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [notice, setNotice] = useState('')
   const [setupCode, setSetupCode] = useState('')
+  const [copiedId, setCopiedId] = useState(null)
   const [endDates, setEndDates] = useState({})
   const [teacherSearch, setTeacherSearch] = useState('')
   const [teacherDropdownOpen, setTeacherDropdownOpen] = useState(false)
@@ -67,8 +69,16 @@ export default function SuperAdminTenures() {
     email: '',
     department: '',
     designation: '',
+    access_code: '',
     starts_at: '',
   })
+
+  function copyCode(code, key) {
+    if (!code) return
+    navigator.clipboard.writeText(code)
+    setCopiedId(key)
+    setTimeout(() => setCopiedId(null), 2000)
+  }
 
   const loadTenures = useCallback(async () => {
     setLoading(true)
@@ -179,6 +189,7 @@ export default function SuperAdminTenures() {
       email: '',
       department: '',
       designation: '',
+      access_code: '',
       starts_at: '',
     }))
   }
@@ -198,6 +209,7 @@ export default function SuperAdminTenures() {
         email: form.email.trim(),
         department: form.department.trim() || undefined,
         designation: form.designation.trim() || undefined,
+        access_code: form.access_code.trim() || undefined,
         starts_at: toApiDate(form.starts_at),
       })
       if (data.setup_code) setSetupCode(data.setup_code)
@@ -438,6 +450,17 @@ export default function SuperAdminTenures() {
               className="w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
             />
           </label>
+          <label className="space-y-1.5 text-sm font-medium text-stone-700">
+            One-time access code (optional)
+            <input
+              type="text"
+              maxLength={100}
+              placeholder="Auto-generated if left blank"
+              value={form.access_code}
+              onChange={(event) => setForm((current) => ({ ...current, access_code: event.target.value }))}
+              className="w-full rounded-xl border border-stone-300 px-3 py-2.5 font-mono outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            />
+          </label>
           <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3">
             {selectedTeacher && (
               <p className="text-xs text-stone-500">
@@ -523,9 +546,25 @@ export default function SuperAdminTenures() {
                       </span>
                     )}
                   </p>
-                  <div className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
+                  <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
                     <p><span className="font-semibold text-stone-700">From:</span> {dhakaDateTime(tenure.starts_at)}</p>
                     <p><span className="font-semibold text-stone-700">Until:</span> {dhakaDateTime(tenure.ends_at)}</p>
+                    {tenure.must_set_password && tenure.setup_code && (
+                      <div className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">
+                        <KeyRound size={13} className="text-amber-700" />
+                        <span>One-time code:</span>
+                        <code className="font-mono font-bold">{tenure.setup_code}</code>
+                        <button
+                          type="button"
+                          onClick={() => copyCode(tenure.setup_code, `tenure-${tenure.id}`)}
+                          className="ml-1 inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                          title="Copy one-time access code"
+                        >
+                          {copiedId === `tenure-${tenure.id}` ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
+                          <span>{copiedId === `tenure-${tenure.id}` ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
                 {tenure.status !== 'expired' && (
