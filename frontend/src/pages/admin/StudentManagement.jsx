@@ -124,6 +124,7 @@ export default function StudentManagement() {
                   <th className="px-4 py-3 font-semibold">Roll</th>
                   <th className="px-4 py-3 font-semibold">Department</th>
                   <th className="px-4 py-3 font-semibold">Semester</th>
+                  <th className="px-4 py-3 font-semibold">Assigned By</th>
                   <th className="px-4 py-3 font-semibold">Action</th>
                 </tr>
               </thead>
@@ -144,6 +145,11 @@ export default function StudentManagement() {
                     <td className="px-4 py-3 font-semibold text-stone-700">{student.roll}</td>
                     <td className="px-4 py-3 text-stone-700">{student.department}</td>
                     <td className="px-4 py-3 text-stone-700">{student.semester || 'Not registered'}</td>
+                    <td className="px-4 py-3">
+                      <span className="inline-flex rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200/80">
+                        {student.assigned_by || 'System'}
+                      </span>
+                    </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-2">
                         {student.id && (
