@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { CalendarClock, ChevronDown, KeyRound, Plus, RefreshCw, Search, ShieldCheck } from 'lucide-react'
+import { CalendarClock, ChevronDown, KeyRound, Pencil, Plus, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
 import api, { errorMessage } from '../../lib/api'
 
 const TIME_ZONE = 'Asia/Dhaka'
@@ -43,6 +43,15 @@ export default function SuperAdminTenures() {
   const [tenures, setTenures] = useState([])
   const [teachers, setTeachers] = useState([])
   const [loading, setLoading] = useState(true)
+  const [editingTenure, setEditingTenure] = useState(null)
+  const [editForm, setEditForm] = useState({
+    name: '',
+    email: '',
+    department: '',
+    designation: '',
+    starts_at: '',
+    ends_at: '',
+  })
   const [loadingTeachers, setLoadingTeachers] = useState(true)
   const [saving, setSaving] = useState(false)
   const [search, setSearch] = useState('')
@@ -202,20 +211,44 @@ export default function SuperAdminTenures() {
     }
   }
 
-  async function saveEndDate(tenure) {
-    const value = endDates[tenure.id]
-    if (!value) {
-      setNotice('Choose an end date before saving.')
+  function openEditModal(tenure) {
+    setNotice('')
+    setEditingTenure(tenure)
+    setEditForm({
+      name: tenure.name || '',
+      email: tenure.email || '',
+      department: tenure.department || '',
+      designation: tenure.designation || '',
+      starts_at: tenure.starts_at ? dhakaDateInput(new Date(tenure.starts_at)) : '',
+      ends_at: tenure.ends_at ? dhakaDateInput(new Date(tenure.ends_at)) : '',
+    })
+  }
+
+  async function saveEditedTenure(event) {
+    event.preventDefault()
+    if (!editingTenure) return
+    if (!editForm.starts_at) {
+      setNotice('Choose a start date before saving.')
       return
     }
     setSaving(true)
     setNotice('')
     try {
-      await api.patch(`/super-admin/tenures/${tenure.id}`, { ends_at: toApiDate(value) })
-      setNotice(`Appointment end date saved for ${tenure.name}.`)
+      const payload = {
+        name: editForm.name.trim(),
+        email: editForm.email.trim(),
+        department: editForm.department.trim() || null,
+        designation: editForm.designation.trim() || null,
+        starts_at: toApiDate(editForm.starts_at),
+        ends_at: editForm.ends_at ? toApiDate(editForm.ends_at) : null,
+        clear_end_date: !editForm.ends_at,
+      }
+      await api.patch(`/super-admin/tenures/${editingTenure.id}`, payload)
+      setNotice(`Appointment updated for ${payload.name}.`)
+      setEditingTenure(null)
       await loadTenures()
     } catch (error) {
-      setNotice(errorMessage(error, 'Could not update the appointment end date.'))
+      setNotice(errorMessage(error, 'Could not update the appointment.'))
     } finally {
       setSaving(false)
     }
@@ -481,31 +514,29 @@ export default function SuperAdminTenures() {
                       {tenure.status}
                     </span>
                   </div>
-                  <p className="mt-1 break-all text-sm text-stone-600">{tenure.email}</p>
+                  <p className="mt-1 break-all text-sm text-stone-600">
+                    {tenure.email}
+                    {(tenure.department || tenure.designation) && (
+                      <span className="text-stone-400">
+                        {' · '}
+                        {[tenure.designation, tenure.department].filter(Boolean).join(', ')}
+                      </span>
+                    )}
+                  </p>
                   <div className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
                     <p><span className="font-semibold text-stone-700">From:</span> {dhakaDateTime(tenure.starts_at)}</p>
                     <p><span className="font-semibold text-stone-700">Until:</span> {dhakaDateTime(tenure.ends_at)}</p>
                   </div>
                 </div>
                 {tenure.status !== 'expired' && (
-                  <div className="flex flex-col gap-2 sm:flex-row lg:items-end">
-                    <label className="space-y-1 text-xs font-semibold text-stone-600">
-                      Update end date (Asia/Dhaka)
-                      <input
-                        type="datetime-local"
-                        value={endDates[tenure.id] || ''}
-                        onChange={(event) => setEndDates((current) => ({ ...current, [tenure.id]: event.target.value }))}
-                        className="block rounded-xl border border-stone-300 px-3 py-2 text-sm font-normal text-stone-800 outline-none focus:border-indigo-500"
-                      />
-                    </label>
+                  <div className="flex items-center lg:justify-end">
                     <button
                       type="button"
-                      onClick={() => saveEndDate(tenure)}
-                      disabled={saving}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+                      onClick={() => openEditModal(tenure)}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-sm font-semibold text-indigo-800 transition hover:bg-indigo-100 cursor-pointer"
                     >
-                      <ShieldCheck size={16} />
-                      Save end date
+                      <Pencil size={15} />
+                      Edit
                     </button>
                   </div>
                 )}
@@ -514,6 +545,156 @@ export default function SuperAdminTenures() {
           ))
         )}
       </section>
+
+      {editingTenure && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/50 p-4 backdrop-blur-xs overflow-y-auto">
+          <div className="w-full max-w-xl rounded-3xl border border-stone-200 bg-white p-6 shadow-xl my-8">
+            <div className="flex items-start justify-between border-b border-stone-100 pb-4">
+              <div>
+                <h3 className="font-display text-lg font-bold text-stone-900">Edit Super Admin Appointment</h3>
+                <p className="mt-0.5 text-xs text-stone-500">
+                  Update Super Admin details, department, designation, and appointment schedule (Asia/Dhaka).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingTenure(null)}
+                className="rounded-xl p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={saveEditedTenure} className="mt-4 grid gap-4 md:grid-cols-2">
+              <div className="space-y-1.5 text-xs font-semibold text-stone-700">
+                <label className="block">Teacher / Full name <span className="text-rose-500">*</span></label>
+                <select
+                  value={teachers.some((t) => t.name === editForm.name) ? editForm.name : '__custom__'}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    if (val === '__custom__') {
+                      setEditForm((prev) => ({ ...prev, name: '' }))
+                    } else {
+                      const found = teachers.find((t) => t.name === val)
+                      setEditForm((prev) => ({
+                        ...prev,
+                        name: found?.name || val,
+                        department: found?.department || prev.department,
+                        designation: found?.designation || prev.designation,
+                      }))
+                    }
+                  }}
+                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm font-normal text-stone-900 outline-none focus:border-indigo-500"
+                >
+                  <option value="__custom__">-- Custom / Type Name --</option>
+                  {teachers.map((t) => (
+                    <option key={`edit-sa-t-${t.id}`} value={t.name}>
+                      {t.name}{t.department ? ` (${t.department}${t.designation ? ` · ${t.designation}` : ''})` : ''}
+                    </option>
+                  ))}
+                </select>
+                {!teachers.some((t) => t.name === editForm.name) && (
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={120}
+                    placeholder="Type full name..."
+                    value={editForm.name}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, name: e.target.value }))}
+                    className="mt-1.5 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-normal text-stone-900 outline-none focus:border-indigo-500"
+                  />
+                )}
+              </div>
+
+              <label className="space-y-1.5 text-xs font-semibold text-stone-700">
+                <span>Super Admin login email <span className="text-rose-500">*</span></span>
+                <input
+                  type="email"
+                  required
+                  value={editForm.email}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, email: e.target.value }))}
+                  className="block w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-normal text-stone-900 outline-none focus:border-indigo-500"
+                />
+              </label>
+
+              <label className="space-y-1.5 text-xs font-semibold text-stone-700">
+                Department
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={editForm.department}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, department: e.target.value }))}
+                  placeholder="e.g. CSE"
+                  className="block w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-normal text-stone-900 outline-none focus:border-indigo-500"
+                />
+              </label>
+
+              <label className="space-y-1.5 text-xs font-semibold text-stone-700">
+                Designation
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={editForm.designation}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, designation: e.target.value }))}
+                  placeholder="e.g. Professor"
+                  className="block w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-normal text-stone-900 outline-none focus:border-indigo-500"
+                />
+              </label>
+
+              <label className="space-y-1.5 text-xs font-semibold text-stone-700">
+                <span>Starts at (Asia/Dhaka) <span className="text-rose-500">*</span></span>
+                <input
+                  type="datetime-local"
+                  required
+                  value={editForm.starts_at}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, starts_at: e.target.value }))}
+                  className="block w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-normal text-stone-900 outline-none focus:border-indigo-500"
+                />
+              </label>
+
+              <div className="space-y-1.5 text-xs font-semibold text-stone-700">
+                <div className="flex items-center justify-between">
+                  <label>Ends at (Asia/Dhaka)</label>
+                  {editForm.ends_at && (
+                    <button
+                      type="button"
+                      onClick={() => setEditForm((prev) => ({ ...prev, ends_at: '' }))}
+                      className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Clear end date
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="datetime-local"
+                  value={editForm.ends_at}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, ends_at: e.target.value }))}
+                  className="block w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-normal text-stone-900 outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div className="md:col-span-2 flex items-center justify-end gap-2 border-t border-stone-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEditingTenure(null)}
+                  className="rounded-xl border border-stone-200 bg-white px-4 py-2 text-sm font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-50 cursor-pointer"
+                >
+                  <ShieldCheck size={16} />
+                  {saving ? 'Saving...' : 'Save changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
