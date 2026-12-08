@@ -443,6 +443,7 @@ def admin_first_login_setup(body: AdminFirstLoginSetupIn, db: Session = Depends(
     user.password_hash = hash_password(body.new_password)
     user.must_set_password = False
     user.access_code_hash = None
+    user.pending_access_code = None
 
     # Clear stored one-time access code on the DepartmentKiosk record once consumed
     kiosks = db.scalars(

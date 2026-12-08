@@ -51,6 +51,8 @@ def ensure_database_schema() -> None:
         col_names = {column[1] for column in columns}
         if "access_code_hash" not in col_names:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN access_code_hash VARCHAR(200)")
+        if "pending_access_code" not in col_names:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN pending_access_code VARCHAR(120)")
         if "must_set_password" not in col_names:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN must_set_password BOOLEAN NOT NULL DEFAULT 0")
         if "admin_department" not in col_names:

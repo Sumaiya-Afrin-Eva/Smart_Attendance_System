@@ -39,6 +39,7 @@ class User(Base):
     picture: Mapped[str | None] = mapped_column(String(500), default=None)
     password_hash: Mapped[str | None] = mapped_column(String(200))  # staff only
     access_code_hash: Mapped[str | None] = mapped_column(String(200), default=None)  # one-time admin activation code
+    pending_access_code: Mapped[str | None] = mapped_column(String(120), default=None)  # cleared once password is set
     must_set_password: Mapped[bool] = mapped_column(Boolean, default=False)
     admin_department: Mapped[str | None] = mapped_column(String(60), default=None)
     admin_designation: Mapped[str | None] = mapped_column(String(80), default=None)
