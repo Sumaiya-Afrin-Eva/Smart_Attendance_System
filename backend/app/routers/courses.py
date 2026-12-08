@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_db
-from ..marks import RULE
+from ..marks import RULE, effective_attendance_status, effective_attended_count
 from ..models import (
     Attendance, ClassRoutine, ClassSession, Course, CourseRosterAssignment, CourseTeacher, Enrollment, FaceSample, StudentProfile,
     AdminSetting, StudentRoster, User, TeacherProfile, CourseStatusLog,
@@ -847,55 +847,76 @@ def teacher_course_attendance_sheets(
             sessions_by_course.setdefault(held_group[0].course_id, []).append(held_group)
             held_session_ids.update(class_session.id for class_session in held_group)
 
-    present_by_session = {}
+    session_by_id = {class_session.id: class_session for class_session in sessions}
+    status_by_session: dict[int, dict[int, tuple[str, datetime | None]]] = {}
     for attendance in attendances:
         if attendance.session_id in held_session_ids and attendance.status in {"present", "late"}:
-            present_by_session.setdefault(attendance.session_id, set()).add(attendance.student_id)
+            sess = session_by_id.get(attendance.session_id)
+            eff = effective_attendance_status(
+                attendance.status,
+                sess.start_at if sess else None,
+                attendance.marked_at,
+            )
+            if eff in {"present", "late"}:
+                sess_map = status_by_session.setdefault(attendance.session_id, {})
+                prev = sess_map.get(attendance.student_id)
+                # Keep "present" if student already has an on-time mark in this session
+                if not prev or prev[0] != "present":
+                    sess_map[attendance.student_id] = (eff, attendance.marked_at)
 
     sheets = []
     for course in courses:
         held_sessions = sessions_by_course.get(course.id, [])
-        displayed_sessions = held_sessions[-15:]
         class_slots = [
             {
                 "sessionId": class_session_group[0].id,
                 "date": class_session_group[0].start_at.strftime("%d.%m.%y"),
-                "time": class_session_group[0].start_at.strftime("%I:%M %p"),
+                "time": class_session_group[0].start_at.strftime("%I:%M %p").lstrip("0"),
             }
-            for class_session_group in displayed_sessions
+            for class_session_group in held_sessions
         ]
-        class_slots.extend([None] * (15 - len(class_slots)))
 
         students = _course_roster_students(db, course)
         student_rows = []
         present_total = 0
         for student in students:
             student_id = student["studentId"]
-            attended_count = sum(
-                1
-                for class_session_group in held_sessions
-                if any(
-                    student_id in present_by_session.get(class_session.id, set())
+            attendance = []
+            attendance_times = []
+            present_count = 0
+            late_count = 0
+            for class_session_group in held_sessions:
+                group_entries = [
+                    status_by_session.get(class_session.id, {}).get(student_id)
                     for class_session in class_session_group
-                )
-            )
-            present_total += attended_count
-            attendance = [
-                (
-                    "Present"
-                    if any(
-                        student_id in present_by_session.get(class_session.id, set())
-                        for class_session in class_session_group
+                ]
+                present_entry = next((e for e in group_entries if e and e[0] == "present"), None)
+                late_entry = next((e for e in group_entries if e and e[0] == "late"), None)
+                if present_entry:
+                    attendance.append("Present")
+                    attendance_times.append(
+                        present_entry[1].strftime("%I:%M %p").lstrip("0") if present_entry[1] else None
                     )
-                    else "Absent"
-                )
-                for class_session_group in displayed_sessions
-            ]
-            attendance.extend([None] * (15 - len(attendance)))
+                    present_count += 1
+                elif late_entry:
+                    attendance.append("Late")
+                    attendance_times.append(
+                        late_entry[1].strftime("%I:%M %p").lstrip("0") if late_entry[1] else None
+                    )
+                    late_count += 1
+                else:
+                    attendance.append("Absent")
+                    attendance_times.append(None)
+
+            attended_count = effective_attended_count(present_count, late_count)
+            present_total += attended_count
             student_rows.append({
                 **student,
+                "presentCount": present_count,
+                "lateCount": late_count,
                 "attendedCount": attended_count,
                 "attendance": attendance,
+                "attendanceTimes": attendance_times,
                 "attendancePercent": (
                     round((attended_count / len(held_sessions)) * 100, 1)
                     if held_sessions
@@ -910,7 +931,7 @@ def teacher_course_attendance_sheets(
                 1
                 for student in students
                 if any(
-                    student["studentId"] in present_by_session.get(class_session.id, set())
+                    (status_by_session.get(class_session.id, {}).get(student["studentId"]) or (None, None))[0] in {"present", "late"}
                     for class_session in class_session_group
                 )
             )
