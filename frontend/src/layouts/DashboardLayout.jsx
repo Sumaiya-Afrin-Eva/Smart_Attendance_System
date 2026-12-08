@@ -52,7 +52,14 @@ export const NAV = {
   ],
   super_admin: [
     { to: '/admin/super-admin', label: 'Super Admin Dashboard', icon: LayoutDashboard, end: true },
-    { to: '/admin/kiosks', label: 'Kiosk Management', icon: Scan },
+    { to: '/admin/kiosks', label: 'Kiosk & Admin Setup', icon: Scan },
+    { to: '/admin/courses', label: 'Course Management', icon: BookOpen },
+    { to: '/admin/routine', label: 'Routine Management', icon: CalendarDays },
+    { to: '/admin/assignments', label: 'Teacher Assignment', icon: ClipboardCheck },
+    { to: '/admin/teachers', label: 'Teacher Management', icon: Users },
+    { to: '/admin/students', label: 'Student Records', icon: GraduationCap, end: true },
+    { to: '/admin/students/new', label: 'Add Student', icon: UserRound, end: true },
+    { to: '/admin/course-assignments', label: 'Student Course Assignments', icon: Users },
     { to: '/admin/settings', label: 'System Settings', icon: Settings },
   ],
 }
@@ -165,7 +172,7 @@ function Avatar({ user, size = 'md' }) {
 
 export default function DashboardLayout() {
   const auth = useAuth() || {}
-  const { user = null, logout = () => { }, returnToSuperAdmin } = auth
+  const { user = null, logout = () => { } } = auth
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
@@ -181,15 +188,6 @@ export default function DashboardLayout() {
     }
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
   }, [pathname])
-  const hasSuperBackup = typeof window !== 'undefined' && Boolean(sessionStorage.getItem('super_admin_backup_token'))
-  const isImpersonated = user?.role !== 'super_admin' && hasSuperBackup
-
-  const handleReturnToSuper = async () => {
-    if (returnToSuperAdmin) {
-      await returnToSuperAdmin()
-      navigate('/admin/super-admin')
-    }
-  }
 
   const navItems = getNavForRole(user?.role)
   const activeItem = navItems.find((item) => item.to === pathname)
@@ -388,18 +386,6 @@ export default function DashboardLayout() {
               <Clock size={14} className="text-emerald-700" />
               <span className="font-semibold">{currentDateStr}</span>
             </div>
-
-            {/* Back to Super Admin Button if switched */}
-            {isImpersonated && (
-              <button
-                type="button"
-                onClick={handleReturnToSuper}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-800 shadow-2xs transition hover:bg-indigo-100 hover:border-indigo-300 cursor-pointer"
-                title="Return to Super Admin Dashboard"
-              >
-                <span>← Super Admin</span>
-              </button>
-            )}
 
             {/* Notification Bell */}
             {user?.role !== 'admin' && user?.role !== 'eee_admin' && !user?.role?.endsWith('_admin') && <button

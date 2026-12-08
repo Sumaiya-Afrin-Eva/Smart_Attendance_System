@@ -32,7 +32,7 @@ from pydantic import BaseModel
 
 class CourseStatusUpdateIn(BaseModel):
     status: str
-from ..security import get_current_user, hash_password, require_role
+from ..security import format_admin_attribution, get_current_user, hash_password, require_role
 from ..schedule_utils import (
     approved_schedule_changes,
     effective_routine_times,
@@ -45,6 +45,8 @@ from ..services import course_out
 router = APIRouter(prefix="/api", tags=["courses"])
 admin_only = require_role("admin", "system_admin", "eee_system_admin", "eee_admin", "super_admin")
 system_admin_only = require_role("system_admin", "eee_system_admin", "super_admin")
+student_admin_only = require_role("admin", "eee_admin", "super_admin")
+super_admin_only = require_role("super_admin")
 teacher_only = require_role("teacher")
 
 
@@ -68,8 +70,11 @@ def _dept_for_role(user: User) -> str | None:
 def _admin_course_out(course: Course) -> dict:
     data = course_out(course)
     data["teacher_id"] = course.teacher_id
+    data["assigned_by"] = course.assigned_by_label
+    data["assigned_by_id"] = course.assigned_by_id
     assignments = []
     teacher_names = []
+    teacher_assigned_by = None
     if hasattr(course, "teacher_assignments") and course.teacher_assignments:
         teacher_map = {}
         for a in course.teacher_assignments:
@@ -77,6 +82,8 @@ def _admin_course_out(course: Course) -> dict:
             sec = a.section or "Both"
             role = a.role or "Instructor"
             t_name = a.teacher.name if getattr(a, "teacher", None) else None
+            if a.assigned_by_label and not teacher_assigned_by:
+                teacher_assigned_by = a.assigned_by_label
             if t_name and t_name not in teacher_names:
                 teacher_names.append(t_name)
             if t_id not in teacher_map:
@@ -85,6 +92,7 @@ def _admin_course_out(course: Course) -> dict:
                     "section": sec,
                     "role": role,
                     "teacherName": t_name,
+                    "assignedBy": a.assigned_by_label,
                 }
             else:
                 existing_sec = teacher_map[t_id]["section"]
@@ -98,12 +106,14 @@ def _admin_course_out(course: Course) -> dict:
             "section": "Both",
             "role": "Instructor",
             "teacherName": course.teacher.name,
+            "assignedBy": course.assigned_by_label,
         })
 
     if not teacher_names and getattr(course, "teacher", None) and course.teacher.name:
         teacher_names.append(course.teacher.name)
 
     data["assignments"] = assignments
+    data["teacher_assigned_by"] = teacher_assigned_by or course.assigned_by_label
     if teacher_names:
         data["teacher_name"] = ", ".join(teacher_names)
     else:
@@ -993,7 +1003,7 @@ def admin_list_courses(
 
 
 @router.post("/admin/courses")
-def create_course(body: CourseCreateIn, db: Session = Depends(get_db), current_user: User = Depends(admin_only)):
+def create_course(body: CourseCreateIn, db: Session = Depends(get_db), current_user: User = Depends(system_admin_only)):
     # Enforce dept: system admin can only create courses in their own dept
     scoped_dept = _dept_for_role(current_user)
     if scoped_dept and body.department != scoped_dept:
@@ -1021,6 +1031,8 @@ def create_course(body: CourseCreateIn, db: Session = Depends(get_db), current_u
         credit=body.credit,
         session=body.session,
         is_active=True,
+        assigned_by_id=current_user.id,
+        assigned_by_label=format_admin_attribution(current_user),
     )
     db.add(course)
     db.commit()
@@ -1033,7 +1045,7 @@ def update_course(
     course_id: int,
     body: CourseCreateIn,
     db: Session = Depends(get_db),
-    current_user: User = Depends(admin_only),
+    current_user: User = Depends(system_admin_only),
 ):
     course = db.get(Course, course_id)
     if not course:
@@ -1078,11 +1090,11 @@ def list_course_students(
     if not course:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Course not found.")
     enrollment_ids = set(db.scalars(select(Enrollment.student_id).where(Enrollment.course_id == course.id)).all())
-    assigned_roster_ids = set(
-        db.scalars(
-            select(CourseRosterAssignment.roster_id).where(CourseRosterAssignment.course_id == course.id)
-        ).all()
-    )
+    assigned_rows = db.scalars(
+        select(CourseRosterAssignment).where(CourseRosterAssignment.course_id == course.id)
+    ).all()
+    assigned_by_map = {a.roster_id: a.assigned_by_label for a in assigned_rows}
+    assigned_roster_ids = set(assigned_by_map.keys())
     roster_query = select(StudentRoster).where(
         StudentRoster.is_active.is_(True),
         StudentRoster.department == course.department,
@@ -1098,6 +1110,7 @@ def list_course_students(
                 roster.id in assigned_roster_ids
                 or bool(roster.profile and roster.profile.user_id in enrollment_ids)
             ),
+            "assigned_by": assigned_by_map.get(roster.id) or roster.assigned_by_label,
         }
         for roster in roster_rows
         if (
@@ -1116,11 +1129,14 @@ def update_course_students(
     course_id: int,
     body: CourseStudentsIn,
     db: Session = Depends(get_db),
-    _: User = Depends(admin_only),
+    current_user: User = Depends(student_admin_only),
 ):
     course = db.get(Course, course_id)
     if not course:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Course not found.")
+    scoped_dept = _dept_for_role(current_user)
+    if scoped_dept and course.department != scoped_dept:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"You can only assign students for {scoped_dept} courses.")
     if not course.is_active:
         raise HTTPException(status.HTTP_409_CONFLICT, "Archived courses cannot be assigned to students.")
     if body.semester != course.semester:
@@ -1186,10 +1202,16 @@ def update_course_students(
     ).all()
     existing_roster_ids = {assignment.roster_id for assignment in existing_assignments}
     added = 0
+    attribution = format_admin_attribution(current_user)
     for roll in requested_rolls:
         roster = eligible_rosters[roll]
         if roster.id not in existing_roster_ids:
-            db.add(CourseRosterAssignment(course_id=course.id, roster_id=roster.id))
+            db.add(CourseRosterAssignment(
+                course_id=course.id,
+                roster_id=roster.id,
+                assigned_by_id=current_user.id,
+                assigned_by_label=attribution,
+            ))
             added += 1
 
     for roll in requested_rolls:
@@ -1219,7 +1241,7 @@ async def bulk_assign_courses(
     selected_session: str | None = None,
     selected_semester: str | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(admin_only),
+    current_user: User = Depends(student_admin_only),
 ):
     """Assign every registered student matching each spreadsheet course offering."""
     import csv
@@ -1346,9 +1368,15 @@ async def bulk_assign_courses(
             select(CourseRosterAssignment.roster_id).where(CourseRosterAssignment.course_id == course.id)
         ).all())
         added = 0
+        attribution = format_admin_attribution(current_user)
         for roster in eligible_rosters:
             if roster.id not in existing_roster_ids:
-                db.add(CourseRosterAssignment(course_id=course.id, roster_id=roster.id))
+                db.add(CourseRosterAssignment(
+                    course_id=course.id,
+                    roster_id=roster.id,
+                    assigned_by_id=current_user.id,
+                    assigned_by_label=attribution,
+                ))
                 existing_roster_ids.add(roster.id)
                 added += 1
             if not db.scalar(select(Enrollment).where(
@@ -1422,7 +1450,7 @@ def update_course_status(
 async def bulk_upload_courses(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(admin_only),
+    current_user: User = Depends(system_admin_only),
 ):
     from starlette.concurrency import run_in_threadpool
     import csv
@@ -1596,7 +1624,9 @@ async def bulk_upload_courses(
             credit=body.credit,
             session=body.session,
             is_active=True,
-            status='Active'
+            status='Active',
+            assigned_by_id=current_user.id,
+            assigned_by_label=format_admin_attribution(current_user),
         )
         db.add(course)
         added += 1
@@ -1644,6 +1674,7 @@ def assign_course_teacher(
     if scoped_dept and course.department != scoped_dept:
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"You can only manage {scoped_dept} courses.")
 
+    attribution = format_admin_attribution(current_user)
     assignments_in = body.get("assignments")
     if assignments_in is not None and isinstance(assignments_in, list):
         db.query(CourseTeacher).filter(CourseTeacher.course_id == course.id).delete()
@@ -1660,7 +1691,9 @@ def assign_course_teacher(
                         course_id=course.id,
                         teacher_id=t_user.id,
                         section=sec,
-                        role="Instructor"
+                        role="Instructor",
+                        assigned_by_id=current_user.id,
+                        assigned_by_label=attribution,
                     ))
         course.teacher_id = first_t
     else:
@@ -1681,7 +1714,9 @@ def assign_course_teacher(
                     course_id=course.id,
                     teacher_id=teacher.id,
                     section=sec,
-                    role="Instructor"
+                    role="Instructor",
+                    assigned_by_id=current_user.id,
+                    assigned_by_label=attribution,
                 ))
         else:
             course.teacher_id = None
@@ -1861,6 +1896,8 @@ def list_teachers(db: Session = Depends(get_db), current_user: User = Depends(ad
             "sessions": sessions,
             "students": len(set(student_ids)),
             "status": display_status,
+            "assigned_by": prof.assigned_by_label,
+            "assigned_by_id": prof.assigned_by_id,
             "lastLogin": "Recently",
         })
     return payload
@@ -1870,7 +1907,7 @@ def list_teachers(db: Session = Depends(get_db), current_user: User = Depends(ad
 async def bulk_upload_teachers(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(admin_only),
+    current_user: User = Depends(system_admin_only),
 ):
     import io
     import re
@@ -2037,6 +2074,8 @@ async def bulk_upload_teachers(
                 phone=data.get("phone") or None,
                 website=data.get("website") or None,
                 status="Active",
+                assigned_by_id=current_user.id,
+                assigned_by_label=format_admin_attribution(current_user),
             )
             db.add(teacher_prof)
             db.flush()
@@ -2060,7 +2099,7 @@ async def bulk_upload_teachers(
 
 
 @router.delete("/admin/teachers/all")
-def delete_all_teachers(db: Session = Depends(get_db), current_user: User = Depends(admin_only)):
+def delete_all_teachers(db: Session = Depends(get_db), current_user: User = Depends(system_admin_only)):
     scoped_dept = _dept_for_role(current_user)
     # Scope: only delete teachers belonging to the admin's own department
     if scoped_dept:
@@ -2128,6 +2167,8 @@ def create_teacher(body: dict, db: Session = Depends(get_db), current_user: User
         phone=phone or None,
         website=website or None,
         status="Active",
+        assigned_by_id=current_user.id,
+        assigned_by_label=format_admin_attribution(current_user),
     )
     db.add(teacher_prof)
     db.commit()
@@ -2145,6 +2186,8 @@ def create_teacher(body: dict, db: Session = Depends(get_db), current_user: User
         "pabxExt": teacher_prof.pabx_ext,
         "phone": teacher_prof.phone,
         "website": teacher_prof.website,
+        "assigned_by": teacher_prof.assigned_by_label,
+        "assigned_by_id": teacher_prof.assigned_by_id,
         "status": "Active",
     }
 
@@ -2269,8 +2312,14 @@ def update_teacher_status(
 def create_student(
     body: AdminStudentCreateIn,
     db: Session = Depends(get_db),
-    _: User = Depends(admin_only),
+    current_user: User = Depends(student_admin_only),
 ):
+    scoped_dept = _dept_for_role(current_user)
+    if scoped_dept and body.department != scoped_dept:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"You can only add students for the {scoped_dept} department.",
+        )
     email = str(body.email).lower()
     if not email.endswith("@" + settings.student_email_domain.lower()):
         raise HTTPException(
@@ -2294,6 +2343,8 @@ def create_student(
         session=body.session,
         phone=body.phone,
         is_active=True,
+        assigned_by_id=current_user.id,
+        assigned_by_label=format_admin_attribution(current_user),
     )
     db.add(roster)
 
@@ -2325,6 +2376,8 @@ def create_student(
         "department": roster.department,
         "session": roster.session,
         "phone": roster.phone,
+        "assigned_by": roster.assigned_by_label,
+        "assigned_by_id": roster.assigned_by_id,
         "photo_available": False,
         "status": "Needs photo",
     }
@@ -2334,7 +2387,7 @@ def create_student(
 async def bulk_upload_students(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    _: User = Depends(admin_only),
+    current_user: User = Depends(student_admin_only),
 ):
     import csv
     import io
@@ -2404,6 +2457,9 @@ async def bulk_upload_students(
             if linked_user and linked_user.role != "student":
                 raise ValueError("Email is already used by a staff account.")
 
+            scoped_dept = _dept_for_role(current_user)
+            if scoped_dept and body.department != scoped_dept:
+                raise ValueError(f"You can only import students for the {scoped_dept} department.")
             db.add(StudentRoster(
                 full_name=body.name,
                 roll=body.roll,
@@ -2412,6 +2468,8 @@ async def bulk_upload_students(
                 session=body.session,
                 phone=body.phone,
                 is_active=True,
+                assigned_by_id=current_user.id,
+                assigned_by_label=format_admin_attribution(current_user),
             ))
             raw_pwd = (body.password or "").strip() if body.password else None
             pwd_hash = hash_password(raw_pwd) if raw_pwd else None
@@ -2684,6 +2742,8 @@ def list_students(
             "semester": profile.current_semester if profile else None,
             "section": profile.section if profile else None,
             "email": roster.email,
+            "assigned_by": roster.assigned_by_label,
+            "assigned_by_id": roster.assigned_by_id,
         })
         if user:
             registered_user_ids.add(user.id)
@@ -2738,7 +2798,7 @@ def list_security_alerts(db: Session = Depends(get_db), _: User = Depends(system
 
 
 @router.get("/admin/settings")
-def list_admin_settings(db: Session = Depends(get_db), _: User = Depends(system_admin_only)):
+def list_admin_settings(db: Session = Depends(get_db), _: User = Depends(super_admin_only)):
     rows = db.scalars(select(AdminSetting).order_by(AdminSetting.key)).all()
     return [{
         "id": item.id,
@@ -2751,7 +2811,7 @@ def list_admin_settings(db: Session = Depends(get_db), _: User = Depends(system_
 
 
 @router.put("/admin/settings/{key}")
-def update_admin_setting(key: str, body: dict, db: Session = Depends(get_db), _: User = Depends(system_admin_only)):
+def update_admin_setting(key: str, body: dict, db: Session = Depends(get_db), _: User = Depends(super_admin_only)):
     setting = db.scalar(select(AdminSetting).where(AdminSetting.key == key))
     if setting is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Setting not found.")

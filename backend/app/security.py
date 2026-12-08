@@ -48,6 +48,30 @@ def get_current_user(
     return user
 
 
+def format_admin_attribution(user: User) -> str:
+    """Human-readable attribution string recording which admin created/assigned a resource."""
+    role = (user.role or "").strip().lower()
+    if role == "super_admin":
+        role_title = "Super Admin"
+    elif role == "system_admin" or role == "cse_system_admin":
+        role_title = "CSE System Admin"
+    elif role == "admin" or role == "cse_admin":
+        role_title = "CSE Student Admin"
+    elif role.endswith("_system_admin"):
+        dept = role[:-13].upper()
+        role_title = f"{dept} System Admin"
+    elif role.endswith("_admin"):
+        dept = role[:-6].upper()
+        role_title = f"{dept} Student Admin"
+    else:
+        role_title = role.replace("_", " ").title() or "Admin"
+
+    name = (user.name or "").strip()
+    if name and name.lower() != role_title.lower() and role_title.lower() not in name.lower():
+        return f"{name} ({role_title})"
+    return role_title
+
+
 def require_role(*roles: str):
     def checker(user: User = Depends(get_current_user)) -> User:
         if user.role == "super_admin":

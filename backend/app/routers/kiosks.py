@@ -1,4 +1,5 @@
 import re
+import secrets
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
@@ -12,7 +13,10 @@ from ..config import settings
 
 router = APIRouter(prefix="/api/admin/kiosks", tags=["kiosks"])
 super_admin_only = require_role("super_admin")
-admin_or_super = require_role("admin", "system_admin", "eee_system_admin", "eee_admin", "super_admin")
+
+
+def _generate_access_code(prefix: str) -> str:
+    return f"{prefix}-{secrets.token_hex(3).upper()}"
 
 
 class CreateKioskIn(BaseModel):
@@ -20,11 +24,11 @@ class CreateKioskIn(BaseModel):
     dept_name: str = Field(min_length=2, max_length=120)
     location: str | None = None
     system_admin_email: EmailStr
-    system_admin_password: str = Field(min_length=6, max_length=128)
     system_admin_name: str | None = None
+    system_admin_access_code: str | None = None
     student_admin_email: EmailStr
-    student_admin_password: str = Field(min_length=6, max_length=128)
     student_admin_name: str | None = None
+    student_admin_access_code: str | None = None
     access_code: str | None = None
     notes: str | None = None
 
@@ -115,6 +119,8 @@ def _format_kiosk_out(kiosk: DepartmentKiosk, db: Session) -> dict:
             "role": sys_role,
             "path": sys_path,
             "is_active": sys_user.is_active if sys_user else True,
+            "must_set_password": bool(sys_user.must_set_password) if sys_user else False,
+            "access_code": kiosk.system_admin_access_code if (sys_user and sys_user.must_set_password) else None,
         },
         "student_admin": {
             "email": kiosk.student_admin_email,
@@ -122,6 +128,8 @@ def _format_kiosk_out(kiosk: DepartmentKiosk, db: Session) -> dict:
             "role": std_role,
             "path": std_path,
             "is_active": std_user.is_active if std_user else True,
+            "must_set_password": bool(std_user.must_set_password) if std_user else False,
+            "access_code": kiosk.student_admin_access_code if (std_user and std_user.must_set_password) else None,
         },
         "created_at": kiosk.created_at.isoformat() if kiosk.created_at else None,
         "updated_at": kiosk.updated_at.isoformat() if kiosk.updated_at else None,
@@ -129,8 +137,8 @@ def _format_kiosk_out(kiosk: DepartmentKiosk, db: Session) -> dict:
 
 
 @router.get("")
-def list_kiosks(db: Session = Depends(get_db), user: User = Depends(admin_or_super)):
-    """List all registered department kiosks and associated admin dashboard access."""
+def list_kiosks(db: Session = Depends(get_db), user: User = Depends(super_admin_only)):
+    """List all registered department kiosks and associated admin accounts (Super Admin only)."""
     _ensure_default_kiosks(db)
     kiosks = db.scalars(select(DepartmentKiosk).order_by(DepartmentKiosk.id)).all()
     return [_format_kiosk_out(k, db) for k in kiosks]
@@ -171,32 +179,41 @@ def create_department_kiosk(
     if db.scalar(select(User.id).where(User.email == std_email)):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"User with email '{std_email}' already exists.")
 
-    # 4. Provision System Admin user
+    # 4. Provision System Admin user (passwordless onboarding via one-time access code)
+    fallback_code = (body.access_code or "").strip()
+    sys_access_code = (body.system_admin_access_code or "").strip() or fallback_code or _generate_access_code(f"{raw_dept}-SYS")
+    std_access_code = (body.student_admin_access_code or "").strip() or fallback_code or _generate_access_code(f"{raw_dept}-STD")
+
     sys_role = f"{dept_slug}_system_admin"
     sys_name = body.system_admin_name.strip() if body.system_admin_name else f"{raw_dept} System Administrator"
     sys_user = User(
         email=sys_email,
         name=sys_name,
         role=sys_role,
-        password_hash=hash_password(body.system_admin_password),
+        password_hash=None,
+        access_code_hash=hash_password(sys_access_code),
+        must_set_password=True,
+        created_by_id=user.id,
         is_active=True,
     )
     db.add(sys_user)
 
-    # 5. Provision Student Admin user
+    # 5. Provision Student Admin user (passwordless onboarding via one-time access code)
     std_role = f"{dept_slug}_admin"
     std_name = body.student_admin_name.strip() if body.student_admin_name else f"{raw_dept} Student Administrator"
     std_user = User(
         email=std_email,
         name=std_name,
         role=std_role,
-        password_hash=hash_password(body.student_admin_password),
+        password_hash=None,
+        access_code_hash=hash_password(std_access_code),
+        must_set_password=True,
+        created_by_id=user.id,
         is_active=True,
     )
     db.add(std_user)
 
     # 6. Create DepartmentKiosk record
-    access_code = body.access_code.strip() if body.access_code else "admin123"
     kiosk = DepartmentKiosk(
         dept_code=raw_dept,
         dept_name=body.dept_name.strip(),
@@ -205,7 +222,9 @@ def create_department_kiosk(
         system_admin_email=sys_email,
         student_admin_email=std_email,
         status="Configured",
-        access_code=access_code,
+        access_code=fallback_code or sys_access_code,
+        system_admin_access_code=sys_access_code,
+        student_admin_access_code=std_access_code,
         notes=body.notes.strip() if body.notes else None,
     )
     db.add(kiosk)

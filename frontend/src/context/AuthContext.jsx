@@ -7,11 +7,10 @@ const defaultAuthValue = {
   onboarding: null,
   loading: false,
   login: async () => {},
+  completeFirstLoginSetup: async () => {},
   bootstrapAdmin: async () => {},
   loginWithGoogle: async () => {},
   devLogin: async () => {},
-  switchDashboard: async () => {},
-  returnToSuperAdmin: async () => false,
   logout: () => {},
   refresh: async () => {},
   setOnboarding: () => {},
@@ -26,11 +25,8 @@ export function AuthProvider({ children }) {
   const [onboarding, setOnboarding] = useState(null)
   const [loading, setLoading] = useState(() => Boolean(sessionStorage.getItem(TOKEN_KEY)))
 
-  const SUPER_ADMIN_BACKUP_KEY = 'super_admin_backup_token'
-
   const logout = useCallback(() => {
     sessionStorage.removeItem(TOKEN_KEY)
-    sessionStorage.removeItem(SUPER_ADMIN_BACKUP_KEY)
     setUser(null)
     setOnboarding(null)
     queryClient.clear()
@@ -57,9 +53,6 @@ export function AuthProvider({ children }) {
 
   const startSession = (data) => {
     sessionStorage.setItem(TOKEN_KEY, data.access_token)
-    if (data.user?.role === 'super_admin') {
-      sessionStorage.setItem(SUPER_ADMIN_BACKUP_KEY, data.access_token)
-    }
     setUser(data.user)
     setOnboarding(data.onboarding)
     return { ...data.user, onboarding: data.onboarding }
@@ -68,14 +61,19 @@ export function AuthProvider({ children }) {
   const call = async (url, body) => {
     try {
       const { data } = await api.post(url, body)
+      if (data?.requires_password_setup) {
+        return data
+      }
       return startSession(data)
     } catch (error) {
       throw new Error(errorMessage(error))
     }
   }
 
-  // Teachers and admins: email + password
+  // Teachers, students, and admins: email + password (or email + one-time access_code for first-time admin activation)
   const login = (email, password, access_code) => call('/auth/login', { email, password, access_code })
+  const completeFirstLoginSetup = (email, access_code, new_password) =>
+    call('/auth/first-login-setup', { email, access_code, new_password })
   const bootstrapAdmin = (email, name, password, access_code) =>
     call('/auth/bootstrap-admin', { email, name, password, access_code })
 
@@ -84,29 +82,6 @@ export function AuthProvider({ children }) {
 
   // Testing without Google (only works while DEV_LOGIN_ENABLED=true on the backend)
   const devLogin = (email) => call('/auth/dev-login', { email })
-
-  // Switch between admin dashboards (for super_admin direct access)
-  const switchDashboard = async (targetRole) => {
-    try {
-      const backupToken = sessionStorage.getItem(SUPER_ADMIN_BACKUP_KEY)
-      const headers = backupToken ? { Authorization: `Bearer ${backupToken}` } : {}
-      const { data } = await api.post('/auth/switch-dashboard', { target_role: targetRole }, { headers })
-      return startSession(data)
-    } catch (error) {
-      throw new Error(errorMessage(error))
-    }
-  }
-
-  // Return back to super admin from any switched dashboard
-  const returnToSuperAdmin = async () => {
-    const backupToken = sessionStorage.getItem(SUPER_ADMIN_BACKUP_KEY)
-    if (backupToken) {
-      sessionStorage.setItem(TOKEN_KEY, backupToken)
-      await refresh()
-      return true
-    }
-    return false
-  }
 
   // Re-read the user after changing the profile, e.g. new name
   const refresh = async () => {
@@ -117,7 +92,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, onboarding, loading, login, bootstrapAdmin, loginWithGoogle, devLogin, switchDashboard, returnToSuperAdmin, logout, refresh, setOnboarding }}
+      value={{ user, onboarding, loading, login, completeFirstLoginSetup, bootstrapAdmin, loginWithGoogle, devLogin, logout, refresh, setOnboarding }}
     >
       {children}
     </AuthContext.Provider>

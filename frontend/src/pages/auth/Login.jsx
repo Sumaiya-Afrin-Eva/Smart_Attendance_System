@@ -10,14 +10,16 @@ import { useEffect } from 'react'
 import api from '../../lib/api'
 
 export default function Login() {
-  const { user, loading: checking, login, bootstrapAdmin, loginWithGoogle, devLogin } = useAuth()
+  const { user, loading: checking, login, completeFirstLoginSetup, loginWithGoogle, devLogin } = useAuth()
   const navigate = useNavigate()
   const [tab, setTab] = useState('student') // 'student' | 'staff'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [accessCode, setAccessCode] = useState('')
-  const [adminName, setAdminName] = useState('')
-  const [creatingAdmin, setCreatingAdmin] = useState(false)
+  const [firstTimeMode, setFirstTimeMode] = useState(false)
+  const [setupPrompt, setSetupPrompt] = useState(null) // { email, name, role }
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [showPw, setShowPw] = useState(false)
   const [studentEmail, setStudentEmail] = useState('')
   const [studentPassword, setStudentPassword] = useState('')
@@ -71,6 +73,14 @@ export default function Login() {
     setLoading(true)
     try {
       const signedIn = await action()
+      if (signedIn?.requires_password_setup) {
+        setSetupPrompt({
+          email: signedIn.email,
+          name: signedIn.name,
+          role: signedIn.role,
+        })
+        return
+      }
       const destination = getDestination(signedIn)
       navigate(destination, { replace: true })
     } catch (err) {
@@ -82,9 +92,23 @@ export default function Login() {
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    submit(() => creatingAdmin
-      ? bootstrapAdmin(email, adminName, password, accessCode)
-      : login(email, password, accessCode))
+    if (setupPrompt) {
+      if (newPassword.length < 6) {
+        setError('Password must be at least 6 characters long.')
+        return
+      }
+      if (newPassword !== confirmPassword) {
+        setError('Passwords do not match.')
+        return
+      }
+      submit(() => completeFirstLoginSetup(setupPrompt.email, accessCode, newPassword))
+      return
+    }
+    if (firstTimeMode) {
+      submit(() => login(email, '', accessCode))
+      return
+    }
+    submit(() => login(email, password))
   }
 
   const handleStudentSubmit = (e) => {
@@ -293,105 +317,151 @@ export default function Login() {
           {tab === 'staff' && (
             <div className="space-y-4 animate-fade-in">
               <form onSubmit={handleSubmit} className="space-y-4">
-                {creatingAdmin && (
-                  <div>
-                    <label htmlFor="admin-name" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-600">
-                      Administrator Name
-                    </label>
-                    <input
-                      id="admin-name"
-                      type="text"
-                      required
-                      minLength={3}
-                      autoComplete="name"
-                      value={adminName}
-                      onChange={(e) => setAdminName(e.target.value)}
-                      className="h-11.5 w-full rounded-xl border border-stone-300 bg-white px-3.5 text-sm text-stone-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
-                    />
-                  </div>
+                {setupPrompt ? (
+                  <>
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3.5 text-xs text-emerald-900">
+                      <p className="font-bold">Access code verified for {setupPrompt.name || setupPrompt.email}</p>
+                      <p className="mt-1 text-emerald-800">
+                        Set your personal password now. From your next login onward, you will sign in with email and password only (no access code needed).
+                      </p>
+                    </div>
+
+                    <div>
+                      <label htmlFor="new-password" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-600">
+                        New Password
+                      </label>
+                      <div className="relative">
+                        <Lock size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
+                        <input
+                          id="new-password"
+                          type={showPw ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="At least 6 characters"
+                          className="h-11.5 w-full rounded-xl border border-stone-300 bg-white pl-10.5 pr-10 text-xs sm:text-sm text-stone-900 placeholder:text-stone-400 outline-none transition duration-150 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPw(!showPw)}
+                          aria-label={showPw ? 'Hide password' : 'Show password'}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-stone-400 hover:text-stone-600 transition cursor-pointer"
+                        >
+                          {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="confirm-password" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-600">
+                        Confirm Password
+                      </label>
+                      <input
+                        id="confirm-password"
+                        type={showPw ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        autoComplete="new-password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Re-enter your new password"
+                        className="h-11.5 w-full rounded-xl border border-stone-300 bg-white px-3.5 text-xs sm:text-sm text-stone-900 placeholder:text-stone-400 outline-none transition duration-150 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <label
+                        htmlFor="email"
+                        className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-600"
+                      >
+                        {firstTimeMode ? 'New Admin Email' : 'Faculty / Admin Email'}
+                      </label>
+                      <div className="relative">
+                        <Mail
+                          size={18}
+                          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400"
+                        />
+                        <input
+                          id="email"
+                          type="email"
+                          required
+                          autoComplete="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="name@kuet.ac.bd"
+                          className="h-11.5 w-full rounded-xl border border-stone-300 bg-white pl-10.5 pr-3.5 text-xs sm:text-sm text-stone-900 placeholder:text-stone-400 outline-none transition duration-150 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+                        />
+                      </div>
+                    </div>
+
+                    {firstTimeMode ? (
+                      <div>
+                        <label htmlFor="access-code" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-600">
+                          One-Time Admin Access Code
+                        </label>
+                        <input
+                          id="access-code"
+                          type="text"
+                          required
+                          autoComplete="off"
+                          value={accessCode}
+                          onChange={(e) => setAccessCode(e.target.value)}
+                          placeholder="Enter code provided by Super Admin"
+                          className="h-11.5 w-full rounded-xl border border-stone-300 bg-white px-3.5 text-sm text-stone-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+                        />
+                        <p className="mt-1.5 text-[11px] text-stone-500">
+                          Used only once to verify your admin account and set your personal password.
+                        </p>
+                      </div>
+                    ) : (
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between">
+                          <label
+                            htmlFor="password"
+                            className="text-xs font-semibold uppercase tracking-wider text-stone-600"
+                          >
+                            Password
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => navigate('/forgot-password', { state: { email } })}
+                            className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 transition cursor-pointer"
+                          >
+                            Forgot password?
+                          </button>
+                        </div>
+                        <div className="relative">
+                          <Lock
+                            size={18}
+                            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400"
+                          />
+                          <input
+                            id="password"
+                            type={showPw ? 'text' : 'password'}
+                            required
+                            autoComplete="current-password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="••••••••"
+                            className="h-11.5 w-full rounded-xl border border-stone-300 bg-white pl-10.5 pr-10 text-xs sm:text-sm text-stone-900 placeholder:text-stone-400 outline-none transition duration-150 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPw(!showPw)}
+                            aria-label={showPw ? 'Hide password' : 'Show password'}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-stone-400 hover:text-stone-600 transition cursor-pointer"
+                          >
+                            {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
-                <div>
-                  <label
-                    htmlFor="email"
-                    className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-600"
-                  >
-                    {creatingAdmin ? 'KUET Admin Email' : 'Faculty / Admin Email'}
-                  </label>
-                  <div className="relative">
-                    <Mail
-                      size={18}
-                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400"
-                    />
-                    <input
-                      id="email"
-                      type="email"
-                      required
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="name@kuet.ac.bd"
-                      className="h-11.5 w-full rounded-xl border border-stone-300 bg-white pl-10.5 pr-3.5 text-xs sm:text-sm text-stone-900 placeholder:text-stone-400 outline-none transition duration-150 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="access-code" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-600">
-                    Admin Access Code {creatingAdmin ? '' : '(required for admins)'}
-                  </label>
-                  <input
-                    id="access-code"
-                    type="password"
-                    autoComplete="off"
-                    value={accessCode}
-                    onChange={(e) => setAccessCode(e.target.value)}
-                    required={creatingAdmin}
-                    className="h-11.5 w-full rounded-xl border border-stone-300 bg-white px-3.5 text-sm text-stone-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
-                  />
-                </div>
-
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <label
-                      htmlFor="password"
-                      className="text-xs font-semibold uppercase tracking-wider text-stone-600"
-                    >
-                      Password
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => navigate('/forgot-password', { state: { email } })}
-                      className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 transition cursor-pointer"
-                    >
-                      Forgot password?
-                    </button>
-                  </div>
-                  <div className="relative">
-                    <Lock
-                      size={18}
-                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400"
-                    />
-                    <input
-                      id="password"
-                      type={showPw ? 'text' : 'password'}
-                      required
-                      minLength={creatingAdmin ? 12 : undefined}
-                      autoComplete="current-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="h-11.5 w-full rounded-xl border border-stone-300 bg-white pl-10.5 pr-10 text-xs sm:text-sm text-stone-900 placeholder:text-stone-400 outline-none transition duration-150 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPw(!showPw)}
-                      aria-label={showPw ? 'Hide password' : 'Show password'}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-stone-400 hover:text-stone-600 transition cursor-pointer"
-                    >
-                      {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
-                    </button>
-                  </div>
-                </div>
 
                 {error && (
                   <div
@@ -414,19 +484,30 @@ export default function Login() {
                       <span>Verifying credentials…</span>
                     </>
                   ) : (
-                    <span>{creatingAdmin ? 'Create First Admin Account' : 'Sign In as Faculty / Staff'}</span>
+                    <span>
+                      {setupPrompt
+                        ? 'Set Password & Sign In'
+                        : firstTimeMode
+                          ? 'Verify One-Time Access Code'
+                          : 'Sign In as Faculty / Staff'}
+                    </span>
                   )}
                 </button>
               </form>
               <button
                 type="button"
                 onClick={() => {
-                  setCreatingAdmin((value) => !value)
+                  setSetupPrompt(null)
+                  setNewPassword('')
+                  setConfirmPassword('')
+                  setFirstTimeMode((value) => !value)
                   setError('')
                 }}
-                className="w-full text-center text-xs font-semibold text-emerald-800 hover:text-emerald-950"
+                className="w-full text-center text-xs font-semibold text-emerald-800 hover:text-emerald-950 cursor-pointer"
               >
-                {creatingAdmin ? 'Back to staff sign-in' : 'First-time admin? Set up admin account'}
+                {firstTimeMode || setupPrompt
+                  ? 'Back to regular Email & Password sign-in'
+                  : 'First-time Admin Login? Activate with Access Code'}
               </button>
             </div>
           )}

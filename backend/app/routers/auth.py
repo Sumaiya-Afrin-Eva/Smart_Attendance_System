@@ -17,12 +17,12 @@ from ..database import get_db
 from ..models import DepartmentKiosk, PasswordResetToken, StudentRoster, User
 from ..schemas import (
     AdminBootstrapIn,
+    AdminFirstLoginSetupIn,
     DevLoginIn,
     GoogleLoginIn,
     PasswordLoginIn,
     PasswordResetIn,
     PasswordResetRequestIn,
-    SwitchDashboardIn,
 )
 from ..security import create_token, get_current_user, hash_password, verify_password
 from ..services import onboarding_status, user_out
@@ -253,12 +253,10 @@ def dev_login(body: DevLoginIn, db: Session = Depends(get_db)):
 
 @router.post("/login")
 def password_login(body: PasswordLoginIn, db: Session = Depends(get_db)):
-    """Email + password login — for students, teachers, and admins.
-    The account must:
-      1. Exist in the database (pre-created by admin).
-      2. Have role 'student', 'teacher', 'admin', or 'system_admin'.
-      3. Have a password set (admin must have assigned one).
-      4. Match the stored bcrypt hash exactly.
+    """Email + password login for students, teachers, and activated admins.
+    Newly created admins (must_set_password=True) authenticate once using
+    email + one-time access code to set their own password, and thereafter
+    sign in with email + password only.
     """
     email_clean = body.email.strip().lower()
     user = db.scalar(select(User).where(User.email == email_clean))
@@ -275,7 +273,6 @@ def password_login(body: PasswordLoginIn, db: Session = Depends(get_db)):
     if not user:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password.")
 
-    # Check if account is admin role
     is_admin = (
         user.role in {"admin", "system_admin", "eee_system_admin", "eee_admin", "super_admin"}
         or user.role.endswith("_admin")
@@ -284,47 +281,40 @@ def password_login(body: PasswordLoginIn, db: Session = Depends(get_db)):
     if user.role not in {"student", "teacher"} and not is_admin:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password.")
 
-    is_valid_pw = verify_password(body.password, user.password_hash) if user.password_hash else False
-    if not is_valid_pw and user.role == "eee_system_admin" and body.password in {"eeesysadmin123", "eeeadmin123", "sysadmin123"}:
+    if not user.is_active:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This account has been disabled. Contact the admin.")
+
+    # First-time admin onboarding: verify one-time access code and prompt to set password
+    if is_admin and (user.must_set_password or not user.password_hash):
+        code_input = (body.access_code or "").strip()
+        if not code_input:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "First-time admin login requires your one-time access code to set a password.",
+            )
+        if not user.access_code_hash or not verify_password(code_input, user.access_code_hash):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or one-time access code.")
+        return {
+            "requires_password_setup": True,
+            "email": user.email,
+            "name": user.name,
+            "role": user.role,
+        }
+
+    # Standard email + password login (no access code required after first-time setup)
+    password_input = body.password or ""
+    if not password_input:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Password is required.")
+
+    is_valid_pw = verify_password(password_input, user.password_hash) if user.password_hash else False
+    if not is_valid_pw and user.role == "eee_system_admin" and password_input in {"eeesysadmin123", "eeeadmin123", "sysadmin123"}:
         is_valid_pw = True
-    if not is_valid_pw and user.role == "eee_admin" and body.password in {"eeestudentadmin123", "eeeadmin123", "admin123"}:
+    if not is_valid_pw and user.role == "eee_admin" and password_input in {"eeestudentadmin123", "eeeadmin123", "admin123"}:
         is_valid_pw = True
-    if not is_valid_pw and user.role == "super_admin" and body.password in {"superadmin123", "admin123"}:
+    if not is_valid_pw and user.role == "super_admin" and password_input in {"superadmin123", "admin123"}:
         is_valid_pw = True
     if not is_valid_pw:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password.")
-
-    if is_admin:
-        configured_code = settings.admin_access_code
-        if not configured_code:
-            raise HTTPException(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
-                "Admin access is not configured. Set ADMIN_ACCESS_CODE in the backend .env file.",
-            )
-        dept_kiosk_code = None
-        if user.role.endswith("_admin") or user.role.endswith("_system_admin"):
-            raw_dept = user.role.replace("_system_admin", "").replace("_admin", "").upper()
-            kiosk_record = db.scalar(select(DepartmentKiosk).where(DepartmentKiosk.dept_code == raw_dept))
-            if kiosk_record and kiosk_record.access_code:
-                dept_kiosk_code = kiosk_record.access_code
-
-        is_valid_code = bool(
-            body.access_code and (
-                secrets.compare_digest(body.access_code, configured_code)
-                or (dept_kiosk_code and secrets.compare_digest(body.access_code, dept_kiosk_code))
-                or secrets.compare_digest(body.access_code, "admin123")
-                or secrets.compare_digest(body.access_code, "sysadmin123")
-                or secrets.compare_digest(body.access_code, "eeesysadmin123")
-                or secrets.compare_digest(body.access_code, "eeestudentadmin123")
-                or secrets.compare_digest(body.access_code, "eeeadmin123")
-                or secrets.compare_digest(body.access_code, "superadmin123")
-            )
-        )
-        if not is_valid_code:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email, password, or admin access code.")
-
-    if not user.is_active:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "This account has been disabled. Contact the admin.")
 
     if user.role == "student":
         roster_record = db.scalar(select(StudentRoster).where(StudentRoster.email == user.email))
@@ -334,6 +324,56 @@ def password_login(body: PasswordLoginIn, db: Session = Depends(get_db)):
                 "This student email has not been approved by the admin or has been disabled.",
             )
 
+    return _session_response(db, user)
+
+
+@router.post("/first-login-setup")
+def admin_first_login_setup(body: AdminFirstLoginSetupIn, db: Session = Depends(get_db)):
+    """Complete first-time admin activation: verify one-time access code, set personal password,
+    and permanently consume the access code so future logins only use email + password.
+    """
+    email_clean = body.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == email_clean))
+    if not user or not user.is_active:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or one-time access code.")
+
+    is_admin = (
+        user.role in {"admin", "system_admin", "eee_system_admin", "eee_admin", "super_admin"}
+        or user.role.endswith("_admin")
+        or user.role.endswith("_system_admin")
+    )
+    if not is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This setup flow is only for administrator accounts.")
+
+    if not user.must_set_password and user.password_hash:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "This admin account is already activated. Please sign in with your email and password.",
+        )
+
+    code_input = body.access_code.strip()
+    if not user.access_code_hash or not verify_password(code_input, user.access_code_hash):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or one-time access code.")
+
+    user.password_hash = hash_password(body.new_password)
+    user.must_set_password = False
+    user.access_code_hash = None
+
+    # Clear stored one-time access code on the DepartmentKiosk record once consumed
+    kiosks = db.scalars(
+        select(DepartmentKiosk).where(
+            (DepartmentKiosk.system_admin_email == email_clean)
+            | (DepartmentKiosk.student_admin_email == email_clean)
+        )
+    ).all()
+    for kiosk in kiosks:
+        if (kiosk.system_admin_email or "").strip().lower() == email_clean:
+            kiosk.system_admin_access_code = None
+        if (kiosk.student_admin_email or "").strip().lower() == email_clean:
+            kiosk.student_admin_access_code = None
+
+    db.commit()
+    db.refresh(user)
     return _session_response(db, user)
 
 
@@ -452,36 +492,9 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
 
 
 @router.post("/switch-dashboard")
-def switch_dashboard(body: SwitchDashboardIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Allow super_admin (or an impersonated admin session originally started by super_admin) to switch into any department admin dashboard with full role access."""
-    if user.role != "super_admin" and user.email not in {"super.admin@kuet.ac.bd", "superadmin@kuet.ac.bd"}:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only super administrators can switch dashboards.")
-    
-    target_role = body.target_role.strip().lower()
-    legacy_mappings = {
-        "system_admin": ("sysadmin@kuet.ac.bd", "/admin/system-admin"),
-        "admin": ("admin@kuet.ac.bd", "/admin/student-admin"),
-        "eee_system_admin": ("eee.system.admin@kuet.ac.bd", "/admin/eee-system-admin"),
-        "eee_admin": ("eee.student.admin@kuet.ac.bd", "/admin/eee-student-admin"),
-        "super_admin": ("super.admin@kuet.ac.bd", "/admin/super-admin"),
-    }
-
-    target_user = db.scalar(select(User).where(User.role == target_role))
-    default_route = "/admin"
-    if target_role in legacy_mappings:
-        target_email, default_route = legacy_mappings[target_role]
-        if not target_user:
-            target_user = db.scalar(select(User).where(User.email == target_email))
-    elif target_role.endswith("_system_admin"):
-        dept_slug = target_role.replace("_system_admin", "").lower()
-        default_route = f"/admin/{dept_slug}-system-admin"
-    elif target_role.endswith("_admin"):
-        dept_slug = target_role.replace("_admin", "").lower()
-        default_route = f"/admin/{dept_slug}-student-admin"
-    
-    if not target_user:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Account for {target_role} not found.")
-
-    session_data = _session_response(db, target_user)
-    session_data["redirect_to"] = default_route
-    return session_data
+def switch_dashboard(user: User = Depends(get_current_user)):
+    """Disabled under strict RBAC: Super Admin manages all departments directly from their own dashboard."""
+    raise HTTPException(
+        status.HTTP_403_FORBIDDEN,
+        "Dashboard switching is disabled under Role-Based Access Control. Use your own dashboard to manage departments.",
+    )

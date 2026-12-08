@@ -27,9 +27,6 @@ import api, { errorMessage } from '../../lib/api'
 import { useAuth } from '../../context/AuthContext'
 
 export default function KioskManagement() {
-  const { user, switchDashboard } = useAuth()
-  const navigate = useNavigate()
-
   const [kiosks, setKiosks] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -40,24 +37,22 @@ export default function KioskManagement() {
   const [showModal, setShowModal] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [copiedId, setCopiedId] = useState(null)
-  const [switchingRole, setSwitchingRole] = useState(null)
 
   // Delete modal state
   const [kioskToDelete, setKioskToDelete] = useState(null)
   const [deleting, setDeleting] = useState(false)
 
-  // Form State
+  // Form State (RBAC: Super Admin never sets admin passwords; only email + one-time access code)
   const initialForm = {
     dept_name: '',
     dept_code: '',
     location: '',
-    access_code: 'admin123',
     system_admin_name: '',
     system_admin_email: '',
-    system_admin_password: '',
+    system_admin_access_code: '',
     student_admin_name: '',
     student_admin_email: '',
-    student_admin_password: '',
+    student_admin_access_code: '',
     notes: '',
   }
   const [form, setForm] = useState(initialForm)
@@ -104,18 +99,17 @@ export default function KioskManagement() {
         dept_name: form.dept_name.trim(),
         dept_code: form.dept_code.trim().toUpperCase(),
         location: form.location.trim() || undefined,
-        access_code: form.access_code.trim() || 'admin123',
         system_admin_email: form.system_admin_email.trim(),
-        system_admin_password: form.system_admin_password,
         system_admin_name: form.system_admin_name.trim() || undefined,
+        system_admin_access_code: form.system_admin_access_code.trim() || undefined,
         student_admin_email: form.student_admin_email.trim(),
-        student_admin_password: form.student_admin_password,
         student_admin_name: form.student_admin_name.trim() || undefined,
+        student_admin_access_code: form.student_admin_access_code.trim() || undefined,
         notes: form.notes.trim() || undefined,
       }
 
       await api.post('/admin/kiosks', payload)
-      setNotice(`Department kiosk for ${payload.dept_name} (${payload.dept_code}) provisioned successfully! Independent admin dashboards are active.`)
+      setNotice(`Department kiosk for ${payload.dept_name} (${payload.dept_code}) provisioned! Share the one-time access codes with each admin for their first login.`)
       setNoticeType('success')
       setShowModal(false)
       setForm(initialForm)
@@ -145,27 +139,15 @@ export default function KioskManagement() {
     }
   }
 
-  const handleCopyLink = (kiosk) => {
-    const fullUrl = `${window.location.origin}${kiosk.kiosk_url}`
-    navigator.clipboard.writeText(fullUrl)
-    setCopiedId(kiosk.id)
+  const handleCopyText = (text, key) => {
+    navigator.clipboard.writeText(text)
+    setCopiedId(key)
     setTimeout(() => setCopiedId(null), 2200)
   }
 
-  const handleSwitchToAdmin = async (targetRole, dashboardPath) => {
-    if (switchingRole) return
-    setSwitchingRole(targetRole)
-    try {
-      if (switchDashboard) {
-        await switchDashboard(targetRole)
-      }
-      navigate(dashboardPath)
-    } catch (err) {
-      console.error('Failed to switch dashboard view:', err)
-      navigate(dashboardPath)
-    } finally {
-      setSwitchingRole(null)
-    }
+  const handleCopyLink = (kiosk) => {
+    const fullUrl = `${window.location.origin}${kiosk.kiosk_url}`
+    handleCopyText(fullUrl, kiosk.id)
   }
 
   const filteredKiosks = useMemo(() => {
@@ -374,14 +356,14 @@ export default function KioskManagement() {
                     </div>
                   </div>
 
-                  {/* Provisioned Dashboards Section */}
+                  {/* Provisioned Role-Based Admin Accounts Section */}
                   <div className="mt-5 space-y-2.5 border-t border-stone-100 pt-4">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
-                      Provisioned Admin Dashboards
+                      Isolated Role-Based Admin Accounts
                     </p>
 
                     {/* System Admin Account Card */}
-                    <div className="flex items-center justify-between rounded-xl border border-stone-200/70 bg-stone-50/70 p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/70 bg-stone-50/70 p-3 text-xs">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-purple-100 text-purple-800">
                           <Shield size={15} />
@@ -394,19 +376,30 @@ export default function KioskManagement() {
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleSwitchToAdmin(sysRole, kiosk.system_admin_dashboard)}
-                        disabled={Boolean(switchingRole)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 font-semibold text-stone-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-900 cursor-pointer disabled:opacity-50 shrink-0 ml-2"
-                      >
-                        <span>{switchingRole === sysRole ? 'Switching...' : 'Open View'}</span>
-                        <ArrowRight size={12} />
-                      </button>
+                      {kiosk.system_admin?.must_set_password ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-1 font-mono text-[11px] font-bold text-amber-800">
+                            Code: {kiosk.system_admin?.access_code}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText(kiosk.system_admin?.access_code || '', `sys-${kiosk.id}`)}
+                            className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-600 hover:bg-stone-50 cursor-pointer"
+                            title="Copy one-time access code"
+                          >
+                            {copiedId === `sys-${kiosk.id}` ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                          <CheckCircle2 size={12} />
+                          Activated
+                        </span>
+                      )}
                     </div>
 
                     {/* Student Admin Account Card */}
-                    <div className="flex items-center justify-between rounded-xl border border-stone-200/70 bg-stone-50/70 p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/70 bg-stone-50/70 p-3 text-xs">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-800">
                           <GraduationCap size={15} />
@@ -419,15 +412,26 @@ export default function KioskManagement() {
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleSwitchToAdmin(stuRole, kiosk.student_admin_dashboard)}
-                        disabled={Boolean(switchingRole)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 font-semibold text-stone-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-900 cursor-pointer disabled:opacity-50 shrink-0 ml-2"
-                      >
-                        <span>{switchingRole === stuRole ? 'Switching...' : 'Open View'}</span>
-                        <ArrowRight size={12} />
-                      </button>
+                      {kiosk.student_admin?.must_set_password ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-1 font-mono text-[11px] font-bold text-amber-800">
+                            Code: {kiosk.student_admin?.access_code}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText(kiosk.student_admin?.access_code || '', `std-${kiosk.id}`)}
+                            className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-600 hover:bg-stone-50 cursor-pointer"
+                            title="Copy one-time access code"
+                          >
+                            {copiedId === `std-${kiosk.id}` ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                          <CheckCircle2 size={12} />
+                          Activated
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -505,7 +509,7 @@ export default function KioskManagement() {
                   Create Department Kiosk & Admins
                 </h3>
                 <p className="text-xs text-stone-500">
-                  Fill in the department details and initial admin credentials. Data across departments will be stored independently.
+                  Provide each admin&apos;s email and a one-time access code (no password needed). On first login, each admin will set their own personal password.
                 </p>
               </div>
               <button
@@ -555,34 +559,17 @@ export default function KioskManagement() {
                   </div>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block font-semibold text-stone-700 mb-1">
-                      Kiosk Device Location
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Academic Complex, 2nd Floor Lobby"
-                      value={form.location}
-                      onChange={(e) => setForm({ ...form, location: e.target.value })}
-                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-800 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-stone-700 mb-1">
-                      Admin Access Code <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      placeholder="admin123"
-                      value={form.access_code}
-                      onChange={(e) => setForm({ ...form, access_code: e.target.value })}
-                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-800 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
-                    />
-                    <p className="mt-1 text-[10px] text-stone-400">Used during faculty/admin portal logins</p>
-                  </div>
+                <div>
+                  <label className="block font-semibold text-stone-700 mb-1">
+                    Kiosk Device Location
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Academic Complex, 2nd Floor Lobby"
+                    value={form.location}
+                    onChange={(e) => setForm({ ...form, location: e.target.value })}
+                    className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-800 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+                  />
                 </div>
               </div>
 
@@ -590,7 +577,7 @@ export default function KioskManagement() {
               <div className="space-y-3 rounded-2xl border border-purple-200/60 bg-purple-50/20 p-4">
                 <p className="font-bold text-purple-950 text-sm flex items-center gap-1.5">
                   <Shield size={16} className="text-purple-700" />
-                  System Administrator Account (Independent)
+                  System Administrator Account (Email + One-Time Access Code)
                 </p>
 
                 <div className="grid gap-3 sm:grid-cols-3">
@@ -621,16 +608,14 @@ export default function KioskManagement() {
 
                   <div>
                     <label className="block font-semibold text-stone-700 mb-1">
-                      Password <span className="text-rose-500">*</span>
+                      One-Time Access Code
                     </label>
                     <input
-                      type="password"
-                      required
-                      minLength={6}
-                      placeholder="••••••••"
-                      value={form.system_admin_password}
-                      onChange={(e) => setForm({ ...form, system_admin_password: e.target.value })}
-                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-800 outline-none focus:border-emerald-500"
+                      type="text"
+                      placeholder="Auto-generated if blank"
+                      value={form.system_admin_access_code}
+                      onChange={(e) => setForm({ ...form, system_admin_access_code: e.target.value })}
+                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 font-mono text-stone-800 outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
@@ -640,7 +625,7 @@ export default function KioskManagement() {
               <div className="space-y-3 rounded-2xl border border-sky-200/60 bg-sky-50/20 p-4">
                 <p className="font-bold text-sky-950 text-sm flex items-center gap-1.5">
                   <GraduationCap size={16} className="text-sky-700" />
-                  Student Administrator Account (Independent)
+                  Student Administrator Account (Email + One-Time Access Code)
                 </p>
 
                 <div className="grid gap-3 sm:grid-cols-3">
@@ -671,16 +656,14 @@ export default function KioskManagement() {
 
                   <div>
                     <label className="block font-semibold text-stone-700 mb-1">
-                      Password <span className="text-rose-500">*</span>
+                      One-Time Access Code
                     </label>
                     <input
-                      type="password"
-                      required
-                      minLength={6}
-                      placeholder="••••••••"
-                      value={form.student_admin_password}
-                      onChange={(e) => setForm({ ...form, student_admin_password: e.target.value })}
-                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-800 outline-none focus:border-emerald-500"
+                      type="text"
+                      placeholder="Auto-generated if blank"
+                      value={form.student_admin_access_code}
+                      onChange={(e) => setForm({ ...form, student_admin_access_code: e.target.value })}
+                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 font-mono text-stone-800 outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>

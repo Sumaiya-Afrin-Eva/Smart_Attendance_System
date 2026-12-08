@@ -685,6 +685,11 @@ export default function TeacherManagement() {
             <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700 ring-1 ring-emerald-200 font-semibold">
               {teacher.designation || 'Teacher'}
             </span>
+            {teacher.assigned_by && (
+              <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-indigo-700 ring-1 ring-indigo-200 font-semibold">
+                Assigned by: {teacher.assigned_by}
+              </span>
+            )}
             {teacher.status && teacher.status !== 'Active' && (
               <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${statusColors[teacher.status] || 'bg-stone-50 text-stone-700 ring-stone-200'}`}>
                 {teacher.status}

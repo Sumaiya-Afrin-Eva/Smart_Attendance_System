@@ -213,9 +213,7 @@ const toneMap = {
 }
 
 export default function AdminDashboard({ mode = 'department', department = 'CSE', roleType = 'System Admin' }) {
-  const { switchDashboard } = useAuth()
   const navigate = useNavigate()
-  const [switching, setSwitching] = useState(false)
   
   // Teachers filters
   const [teacherSearch, setTeacherSearch] = useState('')
@@ -268,6 +266,7 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
     courses: t.courses || 0,
     students: t.students || 0,
     status: t.status || 'Active',
+    assignedBy: t.assigned_by || '—',
     semesters: t.semesters || [],
     sessions: t.sessions || [],
   }))
@@ -300,6 +299,7 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
     semester: s.semester || s.current_semester || '1-1',
     session: s.session || '2025-2026',
     section: s.section || 'A',
+    assignedBy: s.assigned_by || '—',
     status: 'Present',
     attendance: '100%',
   }))
@@ -361,56 +361,12 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
     },
   ]
 
-  const superLinks = useMemo(() => {
-    if (kiosksList && kiosksList.length > 0) {
-      const links = []
-      kiosksList.forEach((k) => {
-        const code = k.dept_code
-        const isCSE = code === 'CSE'
-        const sysRole = isCSE ? 'system_admin' : `${code.toLowerCase()}_system_admin`
-        const sysPath = k.system_admin_dashboard || (isCSE ? '/admin/system-admin' : `/admin/${code.toLowerCase()}-system-admin`)
-        const stuRole = isCSE ? 'admin' : `${code.toLowerCase()}_admin`
-        const stuPath = k.student_admin_dashboard || (isCSE ? '/admin/student-admin' : `/admin/${code.toLowerCase()}-student-admin`)
-
-        links.push({
-          label: `${code} System Admin`,
-          path: sysPath,
-          role: sysRole,
-          icon: Shield,
-        })
-        links.push({
-          label: `${code} Student Admin`,
-          path: stuPath,
-          role: stuRole,
-          icon: GraduationCap,
-        })
-      })
-      return links
-    }
-    return [
-      { label: 'CSE System Admin', path: '/admin/system-admin', role: 'system_admin', icon: Shield },
-      { label: 'CSE Student Admin', path: '/admin/student-admin', role: 'admin', icon: GraduationCap },
-      { label: 'EEE System Admin', path: '/admin/eee-system-admin', role: 'eee_system_admin', icon: Shield },
-      { label: 'EEE Student Admin', path: '/admin/eee-student-admin', role: 'eee_admin', icon: GraduationCap },
-    ]
-  }, [kiosksList])
-
-  const handleSuperLinkClick = async (e, link) => {
-    e.preventDefault()
-    if (switching) return
-    setSwitching(true)
-    try {
-      if (switchDashboard && link.role) {
-        await switchDashboard(link.role)
-      }
-      navigate(link.path)
-    } catch (err) {
-      console.error('Failed to switch dashboard:', err)
-      navigate(link.path)
-    } finally {
-      setSwitching(false)
-    }
-  }
+  const superQuickActions = [
+    { label: 'Course Management', desc: 'Create & manage courses across all departments', path: '/admin/courses', icon: BookOpen },
+    { label: 'Teacher Management', desc: 'Add faculty & assign teachers to courses', path: '/admin/teachers', icon: BriefcaseBusiness },
+    { label: 'Student Records', desc: 'Approve students & assign student courses', path: '/admin/students', icon: GraduationCap },
+    { label: 'Kiosk & Admin Setup', desc: 'Provision new department kiosks & access codes', path: '/admin/kiosks', icon: Shield },
+  ]
 
   return (
     <div className="space-y-6">
@@ -437,29 +393,27 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
         <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-400">Direct access</p>
-              <h3 className="mt-2 text-2xl font-bold text-stone-900">Department dashboards</h3>
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-400">Role-Based Control Center</p>
+              <h3 className="mt-1.5 text-2xl font-bold text-stone-900">Manage All Departments</h3>
+              <p className="mt-1 text-xs text-stone-500">
+                Super Admin controls courses, teachers, students, and department admins directly from this dashboard. Department admin dashboards remain strictly isolated.
+              </p>
             </div>
           </div>
           <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            {superLinks.map((link) => {
-              const { label, path, icon: Icon } = link
-              return (
-                <button
-                  key={path}
-                  type="button"
-                  onClick={(e) => handleSuperLinkClick(e, link)}
-                  disabled={switching}
-                  className="rounded-2xl border border-stone-200 bg-stone-50 p-4 text-left transition hover:border-emerald-200 hover:bg-emerald-50/50 cursor-pointer disabled:opacity-50"
-                >
-                  <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800">
-                    <Icon size={18} />
-                  </div>
-                  <p className="text-base font-bold text-stone-900">{label}</p>
-                  <p className="mt-1 text-xs text-stone-500">Open dashboard & switch view</p>
-                </button>
-              )
-            })}
+            {superQuickActions.map(({ label, desc, path, icon: Icon }) => (
+              <Link
+                key={path}
+                to={path}
+                className="rounded-2xl border border-stone-200 bg-stone-50 p-4 text-left transition hover:border-emerald-200 hover:bg-emerald-50/50"
+              >
+                <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800">
+                  <Icon size={18} />
+                </div>
+                <p className="text-base font-bold text-stone-900">{label}</p>
+                <p className="mt-1 text-xs text-stone-500">{desc}</p>
+              </Link>
+            ))}
           </div>
         </section>
       )}
@@ -553,13 +507,14 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
                     <th className="px-4 py-3 font-semibold">Department</th>
                     <th className="px-4 py-3 font-semibold">Courses</th>
                     <th className="px-4 py-3 font-semibold">Students</th>
+                    <th className="px-4 py-3 font-semibold">Assigned By</th>
                     <th className="px-4 py-3 font-semibold">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-200 bg-white">
                   {teachersList.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-sm text-stone-500">
+                      <td colSpan={6} className="px-4 py-8 text-center text-sm text-stone-500">
                         No teachers found matching selected filters.
                       </td>
                     </tr>
@@ -580,6 +535,11 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
                         <td className="px-4 py-3 text-stone-700">{teacher.dept}</td>
                         <td className="px-4 py-3 text-stone-700">{teacher.courses}</td>
                         <td className="px-4 py-3 text-stone-700">{teacher.students}</td>
+                        <td className="px-4 py-3">
+                          <span className="inline-flex rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200/80">
+                            {teacher.assignedBy}
+                          </span>
+                        </td>
                         <td className="px-4 py-3">
                           <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${teacher.status === 'Active' ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-amber-50 text-amber-700 ring-amber-200'}`}>
                             {teacher.status}
@@ -698,6 +658,7 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
                     <th className="px-4 py-3 font-semibold">Department</th>
                     <th className="px-4 py-3 font-semibold">Term</th>
                     <th className="px-4 py-3 font-semibold">Session</th>
+                    <th className="px-4 py-3 font-semibold">Assigned By</th>
                     <th className="px-4 py-3 font-semibold">Status</th>
                     <th className="px-4 py-3 font-semibold">Attendance</th>
                   </tr>
@@ -705,7 +666,7 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
                 <tbody className="divide-y divide-stone-200 bg-white">
                   {studentsList.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-sm text-stone-500">
+                      <td colSpan={8} className="px-4 py-8 text-center text-sm text-stone-500">
                         No students found matching selected filters.
                       </td>
                     </tr>
@@ -727,6 +688,11 @@ export default function AdminDashboard({ mode = 'department', department = 'CSE'
                         <td className="px-4 py-3 text-stone-700">{student.dept}</td>
                         <td className="px-4 py-3 text-stone-700">{student.semester}</td>
                         <td className="px-4 py-3 text-stone-700">{student.session}</td>
+                        <td className="px-4 py-3">
+                          <span className="inline-flex rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200/80">
+                            {student.assignedBy}
+                          </span>
+                        </td>
                         <td className="px-4 py-3">
                           <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${student.status === 'Present' ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : student.status === 'Late' ? 'bg-amber-50 text-amber-700 ring-amber-200' : 'bg-rose-50 text-rose-700 ring-rose-200'}`}>
                             {student.status}

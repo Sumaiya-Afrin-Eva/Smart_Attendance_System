@@ -47,6 +47,12 @@ def ensure_database_schema() -> None:
         # Check users table
         columns = conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()
         col_names = {column[1] for column in columns}
+        if "access_code_hash" not in col_names:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN access_code_hash VARCHAR(200)")
+        if "must_set_password" not in col_names:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN must_set_password BOOLEAN NOT NULL DEFAULT 0")
+        if "created_by_id" not in col_names:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN created_by_id INTEGER REFERENCES users(id)")
 
         # Preserve existing official roster photos while moving storage into SQLite.
         roster_columns = conn.exec_driver_sql("PRAGMA table_info(student_roster)").fetchall()
@@ -73,6 +79,10 @@ def ensure_database_schema() -> None:
             conn.exec_driver_sql("ALTER TABLE student_roster ADD COLUMN face_sample_paths TEXT")
         if "face_enrollment_version" not in roster_col_names:
             conn.exec_driver_sql("ALTER TABLE student_roster ADD COLUMN face_enrollment_version INTEGER NOT NULL DEFAULT 0")
+        if "assigned_by_id" not in roster_col_names:
+            conn.exec_driver_sql("ALTER TABLE student_roster ADD COLUMN assigned_by_id INTEGER REFERENCES users(id)")
+        if "assigned_by_label" not in roster_col_names:
+            conn.exec_driver_sql("ALTER TABLE student_roster ADD COLUMN assigned_by_label VARCHAR(160)")
         if "photo_path" in roster_col_names:
             legacy_photos = conn.exec_driver_sql(
                 "SELECT id, photo_path FROM student_roster "
@@ -151,6 +161,22 @@ def ensure_database_schema() -> None:
             conn.exec_driver_sql("ALTER TABLE courses ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1")
         if "status" not in course_col_names:
             conn.exec_driver_sql("ALTER TABLE courses ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'Active'")
+        if "assigned_by_id" not in course_col_names:
+            conn.exec_driver_sql("ALTER TABLE courses ADD COLUMN assigned_by_id INTEGER REFERENCES users(id)")
+        if "assigned_by_label" not in course_col_names:
+            conn.exec_driver_sql("ALTER TABLE courses ADD COLUMN assigned_by_label VARCHAR(160)")
+
+        # Check course_teachers, course_roster_assignments, teachers, department_kiosks attribution & onboarding columns
+        for tbl_name, extra_cols in [
+            ("course_teachers", [("assigned_by_id", "INTEGER REFERENCES users(id)"), ("assigned_by_label", "VARCHAR(160)")]),
+            ("course_roster_assignments", [("assigned_by_id", "INTEGER REFERENCES users(id)"), ("assigned_by_label", "VARCHAR(160)")]),
+            ("department_kiosks", [("system_admin_access_code", "VARCHAR(100)"), ("student_admin_access_code", "VARCHAR(100)")]),
+        ]:
+            tbl_cols = {c[1] for c in conn.exec_driver_sql(f"PRAGMA table_info({tbl_name})").fetchall()}
+            if tbl_cols:
+                for col_name, col_type in extra_cols:
+                    if col_name not in tbl_cols:
+                        conn.exec_driver_sql(f"ALTER TABLE {tbl_name} ADD COLUMN {col_name} {col_type}")
 
         # Check class_sessions table
         session_columns = conn.exec_driver_sql("PRAGMA table_info(class_sessions)").fetchall()
@@ -187,6 +213,11 @@ def ensure_database_schema() -> None:
         """)
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_teachers_email ON teachers (email)")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_teachers_user_id ON teachers (user_id)")
+        teacher_tbl_cols = {c[1] for c in conn.exec_driver_sql("PRAGMA table_info(teachers)").fetchall()}
+        if "assigned_by_id" not in teacher_tbl_cols:
+            conn.exec_driver_sql("ALTER TABLE teachers ADD COLUMN assigned_by_id INTEGER REFERENCES users(id)")
+        if "assigned_by_label" not in teacher_tbl_cols:
+            conn.exec_driver_sql("ALTER TABLE teachers ADD COLUMN assigned_by_label VARCHAR(160)")
 
         # Backfill teachers into teachers table for any teacher in users table
         if {"name", "email", "role"}.issubset(col_names):
