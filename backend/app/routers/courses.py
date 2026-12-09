@@ -3439,6 +3439,8 @@ def list_students(
             "semester": profile.current_semester if profile else None,
             "section": profile.section if profile else None,
             "email": roster.email,
+            "device_bound": bool(profile and profile.device_id),
+            "device_id": profile.device_id if profile else None,
             "assigned_by": roster.assigned_by_label,
             "assigned_by_id": roster.assigned_by_id,
         })

@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  BookOpen, CalendarCheck, ChevronRight, Download, Sparkles,
+  BookOpen, CalendarCheck, ChevronRight, Clock, Download, Smartphone, Sparkles, X,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useDashboard, useProfile } from '../../lib/queries'
-import { errorMessage } from '../../lib/api'
+import api, { errorMessage } from '../../lib/api'
 import { formatPercent } from '../../lib/format'
 import { Badge, Card, EmptyState, ErrorBox, Spinner } from '../../components/ui'
 import SemesterSelect from '../../components/student/SemesterSelect'
@@ -36,6 +36,36 @@ export default function StudentDashboard() {
   const [semester, setSemester] = useState()
   const { data, isLoading, error } = useDashboard(semester)
   const { data: profile } = useProfile()
+  const [deviceInfo, setDeviceInfo] = useState(null)
+  const [showResetModal, setShowResetModal] = useState(false)
+  const [resetReason, setResetReason] = useState('')
+  const [submittingReset, setSubmittingReset] = useState(false)
+  const [deviceNotice, setDeviceNotice] = useState('')
+
+  useEffect(() => {
+    api.get('/students/me/device-reset-request')
+      .then(({ data: res }) => setDeviceInfo(res))
+      .catch(() => {})
+  }, [])
+
+  const submitDeviceResetRequest = async (e) => {
+    e.preventDefault()
+    setSubmittingReset(true)
+    setDeviceNotice('')
+    try {
+      const { data: created } = await api.post('/students/me/device-reset-request', {
+        reason: resetReason.trim() || undefined,
+      })
+      setDeviceInfo((prev) => ({ ...(prev || {}), device_bound: true, latest_request: created }))
+      setShowResetModal(false)
+      setResetReason('')
+      setDeviceNotice('Device reset request sent to Student Admin for approval.')
+    } catch (err) {
+      setDeviceNotice(errorMessage(err, 'Could not submit device reset request.'))
+    } finally {
+      setSubmittingReset(false)
+    }
+  }
 
   if (isLoading) return <Spinner label="Loading attendance dashboard…" />
   if (error) return <ErrorBox>{errorMessage(error)}</ErrorBox>
@@ -70,19 +100,120 @@ export default function StudentDashboard() {
           </div>
 
           <div className="flex flex-col items-end gap-3">
-            <a
-              href={ANDROID_APK_URL}
-              download="SmartAttendance.apk"
-              className="inline-flex items-center gap-2 rounded-xl border border-emerald-300/30 bg-white/12 px-3.5 py-2 text-xs font-semibold text-emerald-50 shadow-2xs backdrop-blur-sm transition hover:bg-white/20 hover:text-white"
-              title="Download Smart Attendance Android App"
-            >
-              <Download size={14} className="text-emerald-200" />
-              <span>Download App</span>
-            </a>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {deviceInfo?.latest_request?.status === 'pending' ? (
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/40 bg-amber-400/20 px-3 py-2 text-xs font-semibold text-amber-100 backdrop-blur-sm">
+                  <Clock size={14} className="text-amber-200" />
+                  <span>Reset Request Pending</span>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeviceNotice('')
+                    setShowResetModal(true)
+                  }}
+                  className="inline-flex items-center gap-2 rounded-xl border border-amber-300/35 bg-amber-500/15 px-3.5 py-2 text-xs font-semibold text-amber-50 shadow-2xs backdrop-blur-sm transition hover:bg-amber-500/25 hover:text-white cursor-pointer"
+                  title="Request admin to reset your bound Android phone"
+                >
+                  <Smartphone size={14} className="text-amber-200" />
+                  <span>Request Device Reset</span>
+                </button>
+              )}
+              <a
+                href={ANDROID_APK_URL}
+                download="SmartAttendance.apk"
+                className="inline-flex items-center gap-2 rounded-xl border border-emerald-300/30 bg-white/12 px-3.5 py-2 text-xs font-semibold text-emerald-50 shadow-2xs backdrop-blur-sm transition hover:bg-white/20 hover:text-white"
+                title="Download Smart Attendance Android App"
+              >
+                <Download size={14} className="text-emerald-200" />
+                <span>Download App</span>
+              </a>
+            </div>
             <SemesterSelect value={semester} onChange={setSemester} />
           </div>
         </div>
       </div>
+
+      {deviceNotice && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900">
+          <span>{deviceNotice}</span>
+          <button type="button" onClick={() => setDeviceNotice('')} className="text-emerald-700 hover:text-emerald-900 cursor-pointer">
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {showResetModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border border-stone-200 bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between border-b border-stone-100 pb-4">
+              <div>
+                <h3 className="font-display text-lg font-bold text-stone-900">Request Device Reset</h3>
+                <p className="mt-0.5 text-xs text-stone-500">
+                  Submit a request to your department Student Admin to unbind your current Android phone.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowResetModal(false)}
+                className="rounded-xl p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {!deviceInfo?.device_bound ? (
+              <div className="mt-4 space-y-4">
+                <p className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs text-stone-600">
+                  No Android phone is currently bound to your account. You can sign in directly on your new phone and generate a QR code to bind it automatically.
+                </p>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowResetModal(false)}
+                    className="rounded-xl bg-emerald-800 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-900 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={submitDeviceResetRequest} className="mt-4 space-y-4">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-stone-700">
+                    Reason for changing phone (optional)
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={300}
+                    placeholder="e.g., Bought a new phone / Lost my previous device"
+                    value={resetReason}
+                    onChange={(e) => setResetReason(e.target.value)}
+                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 border-t border-stone-100 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowResetModal(false)}
+                    className="rounded-xl border border-stone-200 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingReset}
+                    className="rounded-xl bg-emerald-800 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-900 disabled:opacity-50 cursor-pointer"
+                  >
+                    {submittingReset ? 'Submitting...' : 'Send Request to Admin'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
 
       <Card
         title="Today's class attendance"
