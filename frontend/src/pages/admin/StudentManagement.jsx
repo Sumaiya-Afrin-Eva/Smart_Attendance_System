@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
+  Check,
   Search,
+  Smartphone,
+  X,
 } from 'lucide-react'
 import api, { errorMessage, getScopedDept } from '../../lib/api'
 import { useAuth } from '../../context/AuthContext'
@@ -15,25 +18,51 @@ export default function StudentManagement() {
   const navigate = useNavigate()
   const location = useLocation()
   const [students, setStudents] = useState([])
+  const [resetRequests, setResetRequests] = useState([])
+  const [decidingReqId, setDecidingReqId] = useState(null)
   const [search, setSearch] = useState('')
   const [department, setDepartment] = useState(scopedDept || 'All')
   const [semester, setSemester] = useState('All')
   const [loading, setLoading] = useState(true)
+  const [resettingId, setResettingId] = useState(null)
   const [notice, setNotice] = useState(() => location.state?.notice ?? '')
 
-  useEffect(() => {
-    async function loadStudents() {
-      try {
-        const { data } = await api.get('/admin/students')
-        setStudents(data)
-      } catch (error) {
-        setNotice(errorMessage(error, 'Failed to load students.'))
-      } finally {
-        setLoading(false)
-      }
+  const loadAll = async () => {
+    try {
+      const [studentsRes, reqsRes] = await Promise.all([
+        api.get('/admin/students'),
+        api.get('/admin/device-reset-requests').catch(() => ({ data: [] })),
+      ])
+      setStudents(studentsRes.data)
+      setResetRequests(Array.isArray(reqsRes.data) ? reqsRes.data : [])
+    } catch (error) {
+      setNotice(errorMessage(error, 'Failed to load students.'))
+    } finally {
+      setLoading(false)
     }
-    loadStudents()
+  }
+
+  useEffect(() => {
+    loadAll()
   }, [])
+
+  const decideResetRequest = async (req, decision) => {
+    setDecidingReqId(req.id)
+    setNotice('')
+    try {
+      await api.post(`/admin/device-reset-requests/${req.id}/decision`, { decision })
+      await loadAll()
+      setNotice(
+        decision === 'approve'
+          ? `Approved device reset request for ${req.student_name} (${req.roll}). Their phone binding has been cleared.`
+          : `Rejected device reset request for ${req.student_name} (${req.roll}).`
+      )
+    } catch (error) {
+      setNotice(errorMessage(error, 'Could not process device reset request.'))
+    } finally {
+      setDecidingReqId(null)
+    }
+  }
 
   const filteredStudents = useMemo(() => {
     return students.filter((student) => {
@@ -47,6 +76,26 @@ export default function StudentManagement() {
   const editStudent = (student) => {
     if (!student.id) return
     navigate(`/admin/students/${student.id}/edit`)
+  }
+
+  const resetDevice = async (student) => {
+    if (!student.id || !student.device_bound) return
+    const confirmed = window.confirm(
+      `Reset bound Android device for ${student.name} (${student.roll})? They will be able to bind a new phone on their next QR login.`
+    )
+    if (!confirmed) return
+    setResettingId(student.id)
+    setNotice('')
+    try {
+      await api.post(`/admin/students/${student.id}/reset-device`)
+      const refreshed = await api.get('/admin/students')
+      setStudents(refreshed.data)
+      setNotice(`Bound device for ${student.name} (${student.roll}) has been reset and logged.`)
+    } catch (error) {
+      setNotice(errorMessage(error, 'Could not reset student device.'))
+    } finally {
+      setResettingId(null)
+    }
   }
 
   const deleteStudent = async (student) => {
@@ -81,6 +130,76 @@ export default function StudentManagement() {
           </div>
         </div>
       </section>
+
+      {resetRequests.length > 0 && (
+        <section className="rounded-2xl border border-amber-200 bg-white p-5 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-700">Device Security</p>
+              <h3 className="mt-1 font-display text-xl font-bold text-stone-900">
+                Device Reset Requests
+                {resetRequests.filter((r) => r.status === 'pending').length > 0 && (
+                  <span className="ml-2 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">
+                    {resetRequests.filter((r) => r.status === 'pending').length} pending
+                  </span>
+                )}
+              </h3>
+            </div>
+          </div>
+          <div className="mt-4 divide-y divide-stone-100 rounded-xl border border-stone-200">
+            {resetRequests.slice(0, 8).map((req) => (
+              <div key={req.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-stone-900">{req.student_name}</span>
+                    <span className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-stone-700">
+                      {req.roll}
+                    </span>
+                    <span className="text-xs text-stone-500">{req.department}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${
+                        req.status === 'pending'
+                          ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
+                          : req.status === 'approved'
+                            ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                            : 'bg-rose-50 text-rose-800 ring-1 ring-rose-200'
+                      }`}
+                    >
+                      {req.status}
+                    </span>
+                  </div>
+                  {req.reason && (
+                    <p className="mt-1 text-xs text-stone-600">Reason: {req.reason}</p>
+                  )}
+                </div>
+
+                {req.status === 'pending' && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={decidingReqId === req.id}
+                      onClick={() => decideResetRequest(req, 'approve')}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Check size={13} />
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      disabled={decidingReqId === req.id}
+                      onClick={() => decideResetRequest(req, 'reject')}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                    >
+                      <X size={13} />
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -138,7 +257,14 @@ export default function StudentManagement() {
                         </div>
                         <div>
                           <p className="font-semibold text-stone-900">{student.name}</p>
-                          <p className="text-xs text-stone-500">{student.session} · {student.email}</p>
+                          <p className="text-xs text-stone-500">
+                            {student.session} · {student.email}
+                            {student.device_bound && (
+                              <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                <Smartphone size={10} /> Phone bound
+                              </span>
+                            )}
+                          </p>
                         </div>
                       </div>
                     </td>
@@ -154,7 +280,19 @@ export default function StudentManagement() {
                       <div className="flex flex-wrap gap-2">
                         {student.id && (
                           <>
-                            <button type="button" onClick={() => editStudent(student)} className="rounded-lg border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-50">Edit</button>
+                            <button type="button" onClick={() => editStudent(student)} className="rounded-lg border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer">Edit</button>
+                            {student.device_bound && (
+                              <button
+                                type="button"
+                                disabled={resettingId === student.id}
+                                onClick={() => resetDevice(student)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                                title="Unbind student's registered Android phone"
+                              >
+                                <Smartphone size={11} />
+                                {resettingId === student.id ? 'Resetting...' : 'Reset Device'}
+                              </button>
+                            )}
                           </>
                         )}
                         {(student.id || student.user_id) && (

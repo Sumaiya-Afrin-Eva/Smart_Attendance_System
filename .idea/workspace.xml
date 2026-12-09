@@ -11,7 +11,11 @@
   <component name="ChangeListManager">
     <list default="true" id="95431cc6-5a06-4e5b-80d5-e64895f5bc7b" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/gradle.properties" beforeDir="false" afterPath="$PROJECT_DIR$/gradle.properties" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/app/models.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/app/models.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/app/routers/courses.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/app/routers/courses.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/app/routers/devices.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/app/routers/devices.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/frontend/src/pages/admin/StudentManagement.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/src/pages/admin/StudentManagement.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/frontend/src/pages/student/StudentDashboard.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/src/pages/student/StudentDashboard.jsx" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />

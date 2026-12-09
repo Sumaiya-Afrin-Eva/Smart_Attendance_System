@@ -142,6 +142,21 @@ class DeviceReset(Base):
     reset_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now)
 
 
+class DeviceResetRequest(Base):
+    __tablename__ = "device_reset_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    roster_id: Mapped[int | None] = mapped_column(ForeignKey("student_roster.id"), index=True, default=None)
+    department: Mapped[str] = mapped_column(String(40), index=True, default="CSE")
+    old_device_id: Mapped[str] = mapped_column(String(64))
+    reason: Mapped[str | None] = mapped_column(String(300), default=None)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)  # pending | approved | rejected
+    reviewed_by: Mapped[str | None] = mapped_column(String(255), default=None)
+    reviewed_at: Mapped[datetime | None] = mapped_column(ISODateTime(), default=None)
+    created_at: Mapped[datetime] = mapped_column(ISODateTime(), default=datetime.now)
+
+
 class StudentSemesterFaceEnrollment(Base):
     __tablename__ = "student_semester_face_enrollments"
     __table_args__ = (UniqueConstraint("user_id", "semester"),)
