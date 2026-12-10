@@ -151,13 +151,7 @@ def _login_or_register_staff(db: Session, email: str, name: str, picture: str | 
 
 
 def _verify_google_access_token(access_token: str) -> dict:
-    """Exchange a Google OAuth2 access token for user info via Google's userinfo API.
 
-    This is used by the popup-based login flow (useGoogleLogin) which returns an
-    access token instead of an ID token. The access token cannot be verified
-    cryptographically like an ID token, but calling Google's userinfo endpoint
-    with it is the standard way to authenticate.
-    """
     try:
         resp = http_requests.get(
             "https://www.googleapis.com/oauth2/v3/userinfo",
@@ -191,11 +185,7 @@ def _verify_google_access_token(access_token: str) -> dict:
 
 
 def _verify_google_id_token(credential: str) -> dict:
-    """Verify a Google ID token (JWT) using Google's public keys.
-
-    This is the legacy flow used by the <GoogleLogin> component's iframe/One Tap
-    approach. Kept for backward compatibility.
-    """
+    
     try:
         info = google_id_token.verify_oauth2_token(
             credential,

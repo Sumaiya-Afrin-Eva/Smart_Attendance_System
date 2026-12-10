@@ -177,14 +177,42 @@ def save_profile(body: ProfileIn, user: User = Depends(student_only), db: Sessio
     roster = db.scalar(
         select(StudentRoster).where(
             StudentRoster.roll == body.roll,
-            StudentRoster.session == body.session,
+            StudentRoster.is_active.is_(True),
         )
     )
-    if not roster or not roster.is_active:
+    if not roster:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
-            "Roll number and session do not match an active admin-approved student record.",
+            "Roll number does not match an active admin-approved student record.",
         )
+
+    # Check session: either matches the roster's current session, OR the student is already registered
+    # and the Student Admin has assigned them to an active course in the requested new session/semester.
+    session_matches_roster = roster.session == body.session
+    promoted_via_assignment = False
+    if not session_matches_roster:
+        if user.profile and user.profile.roster_id == roster.id:
+            assigned_next = db.scalar(
+                select(Course.id)
+                .join(CourseRosterAssignment, CourseRosterAssignment.course_id == Course.id)
+                .where(
+                    CourseRosterAssignment.roster_id == roster.id,
+                    Course.is_active.is_(True),
+                    Course.department == roster.department,
+                    Course.semester == body.current_semester,
+                    or_(Course.session == body.session, Course.session == "Default"),
+                )
+                .limit(1)
+            )
+            if assigned_next is not None:
+                promoted_via_assignment = True
+
+        if not promoted_via_assignment:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Roll number and session do not match an active admin-approved student record or assigned next-semester course.",
+            )
+
     if not roster.photo_data:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
@@ -194,7 +222,7 @@ def save_profile(body: ProfileIn, user: User = Depends(student_only), db: Sessio
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Department does not match the admin-approved student record.")
     if roster.email and roster.email.lower() != user.email.lower():
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This academic email does not match the admin-approved student record.")
-    if body.series != roster.session[:4]:
+    if not promoted_via_assignment and body.series != roster.session[:4]:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Admission year does not match the approved session.")
     if user.profile and user.profile.roster_id not in {None, roster.id}:
         raise HTTPException(status.HTTP_409_CONFLICT, "This account is already linked to another student record.")
@@ -226,13 +254,16 @@ def save_profile(body: ProfileIn, user: User = Depends(student_only), db: Sessio
         if user.profile
         else {}
     )
+    if promoted_via_assignment:
+        roster.session = body.session
+
     profile = user.profile or StudentProfile(user_id=user.id)
     profile.roster_id = roster.id
     profile.full_name = roster.full_name
     profile.roll = roster.roll
     profile.department = roster.department
-    profile.series = roster.session[:4]
-    profile.session = roster.session
+    profile.series = body.session[:4]
+    profile.session = body.session
     profile.section = None
     profile.current_semester = body.current_semester
     profile.phone = roster.phone

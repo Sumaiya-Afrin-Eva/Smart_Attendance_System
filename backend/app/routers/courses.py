@@ -1228,8 +1228,6 @@ def list_course_students(
         StudentRoster.is_active.is_(True),
         StudentRoster.department == course.department,
     )
-    if course.session != "Default":
-        roster_query = roster_query.where(StudentRoster.session == course.session)
     roster_rows = db.scalars(roster_query.order_by(StudentRoster.roll)).all()
     return [
         {
@@ -1243,11 +1241,18 @@ def list_course_students(
         }
         for roster in roster_rows
         if (
-            roster.profile is None
+            roster.id in assigned_roster_ids
+            or bool(roster.profile and roster.profile.user_id in enrollment_ids)
             or (
-                roster.profile.current_semester == course.semester
-                and roster.profile.department == course.department
-                and (course.session == "Default" or not roster.profile.session or roster.profile.session == course.session)
+                (course.session == "Default" or roster.session == course.session)
+                and (
+                    roster.profile is None
+                    or (
+                        roster.profile.current_semester == course.semester
+                        and roster.profile.department == course.department
+                        and (course.session == "Default" or not roster.profile.session or roster.profile.session == course.session)
+                    )
+                )
             )
         )
     ]
@@ -1296,12 +1301,11 @@ def update_course_students(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "Enter a student roll or roll range before saving.",
         )
+    # Any active student in the course's department is eligible (supports promoting existing students to a new session/semester)
     roster_query = select(StudentRoster).where(
         StudentRoster.is_active.is_(True),
         StudentRoster.department == course.department,
     )
-    if course.session != "Default":
-        roster_query = roster_query.where(StudentRoster.session == course.session)
     all_eligible_rosters = db.scalars(roster_query).all()
     eligible_rosters = {
         roster.roll: roster
@@ -1311,8 +1315,6 @@ def update_course_students(
             or (
                 roster.profile.user.is_active
                 and roster.profile.department == course.department
-                and (course.session == "Default" or not roster.profile.session or roster.profile.session == course.session)
-                and roster.profile.current_semester == course.semester
             )
         )
     }

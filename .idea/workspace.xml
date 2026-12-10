@@ -11,11 +11,25 @@
   <component name="ChangeListManager">
     <list default="true" id="95431cc6-5a06-4e5b-80d5-e64895f5bc7b" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/backend/app/models.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/app/models.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/app/routers/auth.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/app/routers/auth.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/backend/app/routers/courses.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/app/routers/courses.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/backend/app/routers/devices.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/app/routers/devices.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/frontend/src/pages/admin/StudentManagement.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/src/pages/admin/StudentManagement.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/frontend/src/pages/student/StudentDashboard.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/src/pages/student/StudentDashboard.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/app/routers/students.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/app/routers/students.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/seed.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/seed.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/test_upload.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/test_upload.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/frontend/src/components/student/ProfileForm.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/src/components/student/ProfileForm.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/gradle.properties" beforeDir="false" afterPath="$PROJECT_DIR$/gradle.properties" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/picture/CSE/2207023.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/picture/CSE/2207023.jpg" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/picture/CSE/2207023_look_straight.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/picture/CSE/2207023_look_straight.jpg" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/picture/CSE/2207023_tilt_down.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/picture/CSE/2207023_tilt_down.jpg" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/picture/CSE/2207023_tilt_up.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/picture/CSE/2207023_tilt_up.jpg" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/picture/CSE/2207023_turn_left.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/picture/CSE/2207023_turn_left.jpg" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/picture/CSE/2207023_turn_right.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/picture/CSE/2207023_turn_right.jpg" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/picture/CSE/2207039.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/picture/CSE/2207039.jpg" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/picture/CSE/2207039_look_straight.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/picture/CSE/2207039_look_straight.jpg" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/picture/CSE/2207039_tilt_down.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/picture/CSE/2207039_tilt_down.jpg" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/picture/CSE/2207039_tilt_up.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/picture/CSE/2207039_tilt_up.jpg" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/picture/CSE/2207039_turn_left.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/picture/CSE/2207039_turn_left.jpg" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/picture/CSE/2207039_turn_right.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/picture/CSE/2207039_turn_right.jpg" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -25,7 +39,7 @@
   <component name="ClangdSettings">
     <option name="formatViaClangd" value="false" />
   </component>
-  <component name="ExecutionTargetManager" SELECTED_TARGET="device_and_snapshot_combo_box_target[PhysicalDevice::serial=R5CY82PJQCK]" />
+  <component name="ExecutionTargetManager" SELECTED_TARGET="device_and_snapshot_combo_box_target[LocalEmulator::path=C:\Users\tahai\.android\avd\Medium_Phone.avd]" />
   <component name="ExternalProjectsData">
     <projectState path="$PROJECT_DIR$">
       <ProjectState />
