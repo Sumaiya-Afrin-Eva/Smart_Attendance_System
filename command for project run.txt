@@ -1,0 +1,15 @@
+For running backend with android 
+cd "D:\system project\Smart_Attendance_System\backend"
+.\run_for_phone.bat
+
+Without Android
+cd "D:\system project\Smart_Attendance_System\backend"
+.\venv\Scripts\Activate.ps1
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+For running Frontend
+cd "D:\system project\Smart_Attendance_System\frontend"
+npm run dev
+
+Turn on Cloudflare
+& "C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:8000

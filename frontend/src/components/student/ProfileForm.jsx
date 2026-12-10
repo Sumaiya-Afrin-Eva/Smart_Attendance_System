@@ -44,6 +44,7 @@ export default function ProfileForm({ profile, onSaved, submitLabel = 'Save Prof
       const { data } = await api.put('/students/me/profile', form)
       setOnboarding(data.onboarding)
       queryClient.setQueryData(['profile'], data.profile)
+      await queryClient.invalidateQueries()
       await refresh()
       setSaved(true)
       onSaved?.(data.profile, data.onboarding)

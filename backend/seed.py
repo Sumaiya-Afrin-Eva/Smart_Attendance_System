@@ -1,11 +1,3 @@
-"""Fill the database with starting data.
-
-    python seed.py            courses + teacher/admin accounts
-    python seed.py --demo     ...plus a demo student with 7 weeks of attendance
-    python seed.py --reset    delete EVERYTHING first, then seed (add --demo if you want)
-
-The course list below is SAMPLE data. Replace it with the real KUET course list.
-"""
 import random
 import sys
 from datetime import date, datetime, time, timedelta
